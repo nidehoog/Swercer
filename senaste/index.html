@@ -1,71 +1,9 @@
-<!doctype html>
-<html lang="sv">
-<head>
-<meta charset="utf-8">
+<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
-<title>SWERCER · Phase Circuit II</title>
-<style>:root{color-scheme:dark;--a:#76efce;--b:#ffb36b;--c:#bea9ff;--ink:var(--a)}
-*{box-sizing:border-box}
-body{margin:0;background:#090e18;color:#f4f6ff;font:16px/1.5 system-ui,sans-serif}
-main{width:min(92%,800px);margin:clamp(18px,4vh,48px) auto}
-header,.line,.controls,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
-header,small,strong,output,footer,em{font:600 13px ui-monospace,Consolas,monospace;letter-spacing:.045em;font-style:normal}
-header b{font:bold 20px system-ui;letter-spacing:.18em}header span,small,p,footer{color:#b4c3db}
-section{padding:clamp(18px,4vw,32px);border:1px solid #30435e;border-radius:16px;background:linear-gradient(130deg,#17263b,#10182a);margin:20px 0 24px}
-strong,h1,output{color:var(--ink)}h1{font-size:clamp(32px,7vw,60px);letter-spacing:-.05em;line-height:1.04;margin:16px 0 8px}
-p{margin:4px 0;font-size:15px}#detail{min-height:3em;max-width:60ch}
-#wavebox{position:relative;margin:10px 0;height:clamp(65px,10vh,95px)}
-canvas,input{width:100%;height:100%;position:absolute;inset:0}
-input{opacity:0;cursor:pointer;margin:0}#wavebox:focus-within,button:focus-visible{outline:2px solid white;outline-offset:3px}
-.controls{margin-top:22px;justify-content:flex-start;gap:8px}
-button{color:inherit;background:#141e30;padding:12px 16px;font:600 15px system-ui;cursor:pointer;border:1px solid #364762;border-radius:8px}
-#play{background:var(--ink);color:#091422;min-width:116px}#mute{margin-left:auto}
-.controls button[aria-pressed=true]{color:var(--ink);border-color:var(--ink)}
-button:hover{border-color:white}button:disabled{opacity:.7}
-h2{font-size:20px;margin:0}#choices{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:16px 0 20px}
-#choices button{text-align:left;padding:16px;display:grid;gap:5px;font-size:19px}
-#choices button[aria-pressed=true]{border-color:var(--tone);background:color-mix(in srgb,var(--tone) 9%,#101927)}
-em{color:var(--tone);display:flex;align-items:center;justify-content:space-between}
-#choices span{font-size:14px;color:#c3cee0;font-weight:400}
-footer{justify-content:flex-start;flex-wrap:wrap;gap:8px}footer button{font:14px system-ui;padding:7px 12px;background:transparent}footer span{margin-right:5px}
-[role=alert]:not(:empty){margin-top:12px;color:#ffd2b5}
-@media(max-width:650px){
- header b{font-size:16px}small,strong,output,header,footer{font-size:11px}
- section{margin:14px 0 17px}p{font-size:14px}#detail{min-height:4.5em}
- #choices{grid-template-columns:1fr;gap:7px;margin:12px 0}
- #choices button{grid-template-columns:26px 1fr auto;align-items:center;padding:11px;font-size:16px}
- #choices span{font-size:12px}em small{display:none}
- .controls{gap:5px;margin-top:13px}button{font-size:13px;padding:10px 8px}#play{min-width:77px}
- footer button{font-size:12px;padding:8px}footer span{display:none}
-}
-@media(max-width:390px){#choices button{font-size:14px}button{font-size:12px;padding:10px 5px}#play{min-width:63px}#choices span{font-size:11px}small,strong,output{font-size:10px}.line{gap:4px}}
-</style>
-</head>
-<body>
-<main>
-<header><b>SWERCER</b><span>03.3 &nbsp;/&nbsp; TIDIG TRANCE</span></header>
-<section aria-label="Spelare">
-<div class="line"><strong id="track"></strong><small>4 KANALER &nbsp; / &nbsp; BALANCED</small></div>
-<h1>Phase Circuit II</h1>
-<p id="detail"></p>
-<div id="wavebox"><canvas width="1440" height="160" aria-hidden="true"></canvas>
-<input type="range" min="0" max="1000" value="0" id="seek" aria-label="Position i låten"></div>
-<div class="line"><output>00:00</output><small id="meta"></small></div>
-<p id="cue" style="color:var(--ink);font-family:monospace"></p><div class="controls">
-<button id="play">▶ Spela</button>
-<button id="stop">■ Stopp</button>
-<button id="loop" aria-pressed="true">↻ Loop</button>
-<button id="mute" aria-pressed="false">Ljud av</button>
-</div>
-<div role="alert"></div>
-</section>
-<h2>Hoppa i låten</h2>
-<p>Välj ett parti eller tryck 1–8. Provet loopar efter 64 takter.</p>
-<div id="choices"></div>
-<footer><span>Ladda ner</span><button id="wave">WAV</button><button id="mod">MOD</button><button id="json">Tidskarta</button><button id="html">Spelare offline</button></footer>
-</main>
-<script>const periods=[856,808,762,720,678,640,604,570,538,508,480,453,428,404,381,360,339,320,302,285,269,254,240,226,214,202,190,180,170,160,151,143,135,127,120,113];
+<title>SWERCER · Raster</title>
+<style>body{margin:0;background:#000;display:grid;place-items:center;height:100dvh;overflow:hidden}canvas{width:min(100vw,133.333333dvh);aspect-ratio:4/3;height:auto;image-rendering:pixelated;touch-action:manipulation}</style></head>
+<body><canvas width="320" height="256" aria-label="SWERCER"></canvas><script>const periods=[856,808,762,720,678,640,604,570,538,508,480,453,428,404,381,360,339,320,302,285,269,254,240,226,214,202,190,180,170,160,151,143,135,127,120,113];
 function encode(bank,patterns,order){
  const data=new Uint8Array(1084+1024*patterns.length+bank.reduce((n,s)=>n+s.pcm.length,0));
  const word=(i,v)=>{data[i]=v>>8;data[i+1]=v};
@@ -628,145 +566,90 @@ function lookup(map,frame){
   marker:map.markers.findLast(q=>q.index<=lo).id};
 }
 
-'use strict';
-const find=s=>document.querySelector(s);
-const original='<!doctype html>\n'+document.documentElement.outerHTML;
-const tracks=album(),canvas=find('canvas'),pen=canvas.getContext('2d');
-const map=cueMap(tracks[0]);
-const seek=find('#seek'),play=find('#play'),loopButton=find('#loop'),muteButton=find('#mute');
-const palette=['#80efda','#ffb36b'];
-let ctx,master,source,fade,animation,started=0,position=0,selected=0,looping=true,muted=false,serial=0;
-const clock=s=>String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0');
-const cards=sections.map(([name],i)=>{
- const b=document.createElement('button');
- b.style.setProperty('--tone',palette[0]);
- const at=tracks[0].cues[i*768].sample/tracks[0].rate;
- b.innerHTML='<em>'+(i+1)+'<small>'+clock(Math.round(at))+'</small></em>'+name;
- b.onclick=()=>start(at);
- find('#choices').append(b);
- return b;
-});
-tracks.forEach(m=>{
- const bins=240;
- m.bars=Array.from({length:bins},(_,j)=>{
-  let sum=0;
-  const from=Math.floor(j*m.L.length/bins),to=Math.floor((j+1)*m.L.length/bins);
-  for(let k=from;k<to;k++)sum+=m.L[k]**2+m.R[k]**2;
-  return Math.min(75,Math.max(3,Math.sqrt(sum/(2*(to-from)))*310));
- });
-});
-function time(){
- if(!source)return position;
- const s=Math.max(0,ctx.currentTime-started),d=tracks[selected].duration;
- return looping?s%d:Math.min(d,s);
+const W=320,H=256;
+const sine=Float32Array.from({length:2048},(_,i)=>Math.sin(i*Math.PI/1024));
+const sinL=x=>sine[Math.round(x*1024/Math.PI)&2047],cosL=x=>sinL(x+Math.PI/2);
+function color(r,g,b,mode=0){
+ const q=mode===2?1:17;
+ const v=x=>Math.round(Math.max(0,Math.min(255,x))/q)*q;
+ return (255<<24|v(b)<<16|v(g)<<8|v(r))>>>0;
 }
-function display(){
- cancelAnimationFrame(animation);
- const m=tracks[selected],now=time(),ratio=now/m.duration;
- const q=lookup(map,Math.min(map.loopSamples-1,Math.floor(now*map.rate)));
- mark(q.index);
- find('#cue').textContent=q.marker+' · Takt '+q.bar+' / 64 · Slag '+q.beat;
- find('output').textContent=clock(now)+' / '+clock(Math.round(m.duration));
- seek.value=Math.round(ratio*1000);
- seek.setAttribute('aria-valuetext',now.toFixed(1)+' s');
- pen.clearRect(0,0,1440,160);
- m.bars.forEach((v,i)=>{
-  pen.fillStyle=i/240<ratio?palette[selected]:'#7292ba';
-  pen.fillRect(6*i,80-v,4,v*2);
- });
- pen.fillStyle='#fff';pen.fillRect(Math.min(1436,1440*ratio),0,4,160);
- play.textContent=source?'Ⅱ Paus':'▶ Spela';
- if(source)animation=requestAnimationFrame(display);
-}
-function silence(){
- if(!source)return;
- const t=ctx.currentTime;
- source.onended=null;
- fade.gain.cancelScheduledValues(t);
- fade.gain.setTargetAtTime(0,t,.003);
- source.stop(t+.02);
- source=null;
-}
-function stop(at=0){
- serial++;silence();position=at;display();
-}
-async function start(at=0,sync=false){
- const token=++serial;
- find('[role=alert]').textContent='';
- try{
-  if(!ctx){
-   ctx=new AudioContext();master=ctx.createGain();master.connect(ctx.destination);
-   master.gain.value=muted?0:.85;
+class Screen{
+ constructor(){
+  this.p=new Uint8Array(W*H);this.pal=new Uint32Array(256);
+  this.copper=new Uint32Array(H);this.out=new Uint32Array(W*H);
+  this.edges=new Float32Array(128);
+ }
+ dot(x,y,c){x=Math.floor(x);y=Math.floor(y);if(x>=0&&x<W&&y>=0&&y<H)this.p[y*W+x]=c}
+ span(y,a,b,c){
+  if(y<0||y>=H||b<0||a>=W||b<a)return;
+  const i=Math.floor(y)*W;
+  this.p.fill(c,i+Math.max(0,Math.floor(a)),i+Math.min(W,Math.floor(b)+1));
+ }
+ line(x,y,u,v,c){
+  const n=Math.max(Math.abs(u-x),Math.abs(v-y),1);
+  let a=0,b=1;
+  for(let j=0;j<2;j++){
+   const k=j?y:x,d=j?v-y:u-x,m=j?H-1:W-1;
+   if(!d){if(k<0||k>m)return;continue}
+   a=Math.max(a,Math.min(-k/d,(m-k)/d));b=Math.min(b,Math.max(-k/d,(m-k)/d));
   }
-  await ctx.resume();
-  if(token!==serial)return;
-  const origin=sync&&source?started:null;
-  const m=tracks[selected];
-  if(!m.buffer){
-   m.buffer=ctx.createBuffer(2,m.L.length,m.rate);
-   m.buffer.copyToChannel(m.L,0);m.buffer.copyToChannel(m.R,1);
+  if(a>b)return;
+  const steps=Math.max(1,Math.ceil((b-a)*n));
+  for(let i=0;i<=steps;i++){
+   const t=a+(b-a)*i/steps;this.dot(Math.round(x+(u-x)*t),Math.round(y+(v-y)*t),c);
   }
-  const t=ctx.currentTime+.006;
-  if(origin!==null)at=Math.max(0,t-origin)%m.duration;
-  silence();
-  source=ctx.createBufferSource();source.buffer=m.buffer;source.loop=looping;
-  fade=ctx.createGain();source.connect(fade);fade.connect(master);
-  fade.gain.setValueAtTime(0,t);fade.gain.linearRampToValueAtTime(1,t+.009);
-  if(at>=m.duration)at=0;
-  started=t-at;
-  source.onended=()=>{if(token===serial){source=null;position=0;display()}};
-  source.start(t,at);display();
- }catch{
-  source=null;display();
-  find('[role=alert]').textContent='Det gick inte att starta ljudet. Ladda ner WAV för att lyssna.';
+ }
+ polygon(points,c){
+  const e=this.edges;
+  for(let y=0;y<H;y++){
+   let n=0;
+   for(let j=points.length-2,i=0;i<points.length;j=i,i+=2){
+    const a=points[i+1],b=points[j+1];
+    if((a>y)===(b>y))continue;
+    const x=points[i]+(points[j]-points[i])*(y-a)/(b-a);
+    let k=n++;while(k&&e[k-1]>x){e[k]=e[k-1];k--}e[k]=x;
+   }
+   for(let i=0;i<n;i+=2)this.span(y,Math.ceil(e[i]),Math.floor(e[i+1]),c);
+  }
+ }
+ blit(x,y,w,data,key=0,mask=null){
+  for(let i=0;i<data.length;i++)if(data[i]!==key&&(!mask||mask[i]))this.dot(x+i%w,y+Math.floor(i/w),data[i]);
+ }
+ dither(x,y,a,b){this.dot(x,y,(x+y)&1?a:b)}
+ rgba(){
+  for(let i=0;i<this.p.length;i++)this.out[i]=this.p[i]?this.pal[this.p[i]]:this.copper[Math.floor(i/W)];
+  return this.out;
  }
 }
-let active=-1;
-function mark(index){
- const i=Math.min(7,Math.floor(index/768));
- if(i===active)return;
- active=i;
- cards.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
- find('#track').textContent='HELA LÅTEN';
- find('#detail').textContent=sections[i].join(' · ');
- find('#meta').textContent='E-moll / 138 BPM';
+const glyphs={S:'f888f111f',W:'999999ff9',E:'f888e888f',R:'e999eaa99',C:'f8888888f',A:'6999f9999',T:'f66666666',P:'e999e8888',L:'88888888f',Y:'999966666',I:'f6666666f',N:'99dddbb99',O:'699999996',D:'e9999999e',U:'999999996',M:'9fff99999',G:'f888b999f',F:'f888e8888',B:'e999e999e',H:'9999f9999',X:'999969999',V:'999999966','1':'266222227','2':'e1116888f','3':'e1116111e'};
+function lettering(s,text,y,k,ink,lean=0){
+ const left=160-Math.floor((5*text.length-1)*k/2);
+ for(let i=0;i<text.length;i++){
+  const g=glyphs[text[i]];if(!g)continue;
+  for(let j=0;j<9*k;j++)for(let x=0;x<4;x++)if(parseInt(g[Math.floor(j/k)],16)&(8>>x)){
+   const a=left+(i*5+x)*k+Math.floor((4*k-j)*lean);
+   s.span(y+j,a,a+k-1,typeof ink==='number'?ink:ink[j]);
+  }
+ }
 }
-play.onclick=()=>source?stop(time()):start(position);
-find('#stop').onclick=()=>stop();
-seek.oninput=()=>{
- const to=Number(seek.value)/1000*tracks[selected].duration;
- if(source)start(to);else stop(to);
-};
-loopButton.onclick=()=>{
- const at=time();looping=!looping;
- loopButton.setAttribute('aria-pressed',String(looping));
- if(source){source.loop=looping;started=ctx.currentTime-at}
-};
-muteButton.onclick=()=>{
- muted=!muted;
- muteButton.setAttribute('aria-pressed',String(muted));
- muteButton.textContent=muted?'Ljud på':'Ljud av';
- if(master)master.gain.setTargetAtTime(muted?0:.85,ctx.currentTime,.008);
-};
-document.addEventListener('keydown',e=>{
- if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
- const key=e.key.toLowerCase();
- if(key==='m')muteButton.click();
- if('12345678'.includes(key)&&key.length===1)cards[Number(key)-1].click();
-});
-function saveAs(data,name,type){
- const a=document.createElement('a');
- a.download=name;a.href=URL.createObjectURL(new Blob([data],{type}));a.click();
- setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+
+const canvas=document.querySelector('canvas'),context=canvas.getContext('2d',{alpha:false});
+const screenBuffer=new Screen(),image=new ImageData(new Uint8ClampedArray(screenBuffer.out.buffer),W,H);
+function show(){screenBuffer.rgba();context.putImageData(image,0,0)}
+const s=screenBuffer;
+for(let y=0;y<H;y++)s.copper[y]=color(12+55*y/H,12+25*y/H,34+80*y/H);
+for(let i=1;i<32;i++)s.pal[i]=color(135+120*cosL(i*.18),142+110*cosL(i*.18+2),150+100*cosL(i*.18+4));
+
+s.pal[30]=color(221,255,255);s.pal[20]=color(68,68,119);
+for(let y=0;y<H;y++)for(let x=0;x<W;x++)if((x%16===0||y%16===0))s.dot(x,y,20);
+for(let y=0;y<H;y++){
+ const d=1-((y-128)/100)**2;
+ if(d>=0){const r=Math.sqrt(d)*94;s.span(y,160-r,160+r,30);s.span(y,162-r,158+r,0)}
 }
-function download(ext){
- const m=tracks[selected];
- saveAs(ext==='wav'?wav(m):m.bytes,m.id+'-'+m.title.replaceAll(' ','-')+'.'+ext,'audio/'+ext);
-}
-find('#json').onclick=()=>saveAs(JSON.stringify(map),'Phase-Circuit-II.cues.json','application/json');
-find('#wave').onclick=()=>download('wav');
-find('#mod').onclick=()=>download('mod');
-find('#html').onclick=()=>saveAs(original,'SWERCER-03.3.html','text/html');
-display();
-</script>
-</body></html>
+for(let y=95;y<159;y++)s.span(y,39,281,0);
+lettering(s,'SWERCER',105,5,30,.19);
+for(let i=1;i<=31;i++)for(let y=179;y<198;y++)s.span(y,36+(i-1)*8,42+(i-1)*8,i);
+lettering(s,'PALETTE',215,1,30);
+show();
+</script></body></html>
