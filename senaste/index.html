@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
-<title>SWERCER · Vector 05.2</title>
+<title>SWERCER · Vector 05.3</title>
 <style>body{margin:0;background:#000;display:grid;place-items:center;height:100dvh;overflow:hidden}canvas{width:min(100vw,133.333333dvh);aspect-ratio:4/3;height:auto;image-rendering:pixelated;touch-action:manipulation}</style></head>
 <body><canvas width="320" height="256" aria-label="SWERCER"></canvas><script>const periods=[856,808,762,720,678,640,604,570,538,508,480,453,428,404,381,360,339,320,302,285,269,254,240,226,214,202,190,180,170,160,151,143,135,127,120,113];
 function encode(bank,patterns,order){
@@ -854,35 +854,93 @@ function render(s,t,q,mode,pulse,cue){
  }
  lettering(s,'SWERCER',9,2,1,.2);lettering(s,'SWERCER',7,2,14,.2);
 }
+{geometry,view,shell,rotor,hub};
+
+// SWERCER monogram, swept across a chamfered section.
+
+
+function emblem(){
+ const points=[],faces=[];
+ const path=[[1.24,-1.18],[-.92,-1.18],[-1.2,-.91],[-1.2,-.3],[-.9,0],[.9,0],[1.2,.3],[1.2,.91],[.92,1.18],[-1.24,1.18]];
+ const normal=i=>{
+  const [x,y]=path[i],dx=path[i+1][0]-x,dy=path[i+1][1]-y,l=Math.hypot(dx,dy);
+  return [-dy/l,dx/l];
+ };
+ path.forEach(([x,y],i)=>{
+  const a=normal(Math.max(0,i-1)),b=normal(Math.min(i,8)),d=1+a[0]*b[0]+a[1]*b[1];
+  for(const [w,z] of [[-.22,-.32],[.22,-.32],[.32,-.22],[.32,.22],[.22,.32],[-.22,.32],[-.32,.22],[-.32,-.22]]){
+   const v=y+w*(a[1]+b[1])/d;
+   points.push(x+w*(a[0]+b[0])/d-.23*v,v,z);
+  }
+  if(i)for(let j=0;j<8;j++){
+   const k=i*8+j,l=i*8+(j+1)%8,ink=j%4===0?16:j%2?24:8;
+   faces.push([k-8,l-8,l,ink],[k-8,l,k,ink]);
+  }
+ });
+ for(let i=1;i<7;i++)faces.push([0,i+1,i,8],[72,72+i,73+i,8]);
+ return geometry(points,faces);
+}
+const mark=emblem();
+function showDuel(s,t,part,pulse){
+ const second=part>=3,u=t*1.3,mode=second?[1,0,3][part-3]:[0,1,0][part];
+ s.p.fill(0);view.clear();
+ for(let y=0;y<256;y++){
+  const band=Math.floor(8*Math.max(0,1-Math.abs(y-128)/120));
+  s.copper[y]=second?color(17+band*10,0,34+band*6):color(0,band*6,17+band*10);
+ }
+ for(let i=1;i<=180;i++){
+  const a=i*2.4,r=(i*17.53+u*(8+i%7))%218;
+  s.dot(160+Math.cos(a)*r,128+Math.sin(a)*r,i%5?5:14);
+ }
+ view.lamp(u*1.6,pulse);
+ if(!second){
+  const z=5.04+.28*Math.cos(u)-.12*pulse;
+  view.draw(shell,.62*Math.sin(u),.54*Math.cos(u*.7),u,0,0,z,mode);
+  view.draw(rotor,u*1.3,.55+u*.44,-u,0,0,z,mode);
+  view.draw(hub,-u*.8,u*1.47,.31*u,0,0,z,mode);
+ }else{
+  const x=.29*Math.sin(u),y=.78*Math.sin(u*1.25),roll=.19*Math.cos(u);
+  view.draw(mark,x,y,roll,.26*Math.sin(u),0,4.87+.22*Math.sin(u)-.1*pulse,mode);
+  if(mode===3){
+   // Resample the visible surfaces in object space to keep dots attached.
+   const v=mark.camera;
+   for(let i=0;i<s.p.length;i++)if(view.depth[i]>0)s.p[i]=0;
+   for(const [a,b,c,ink] of mark.faces){
+    const len=(i,j)=>Math.hypot(...[0,1,2].map(k=>v[3*i+k]-v[3*j+k]));
+    const n=Math.ceil(len(a,b)*12),m=Math.ceil(len(b,c)*12);
+    for(let i=0;i<=n;i++)for(let j=0;j<=m;j++){
+     const f=i/n,g=j/m;if(f+g>1)continue;
+     const at=k=>v[3*a+k]*f+v[3*b+k]*(1-f-g)+v[3*c+k]*g;
+     const z=at(2),px=Math.floor(160+view.fx*at(0)/z),py=Math.floor(128+view.fy*at(1)/z);
+     if(view.depth[py*320+px]>1/z+.004)continue;
+     s.span(py,px,px+1,ink+6);s.dot(px,py+1,ink+4);
+    }
+   }
+  }
+ }
+ for(const y of [30,225])s.span(y,36,283,second?19:10);
+ lettering(s,'SWERCER',6,2,14,.2);
+ lettering(s,second?'2   SIGNAL':'1   ORBIT',235,1,second?22:14);
+}
 
 const canvas=document.querySelector('canvas'),context=canvas.getContext('2d',{alpha:false});
 const s=new Screen(),image=new ImageData(new Uint8ClampedArray(s.out.buffer),W,H);
 const track=album()[0],map=cueMap(track);
-let mode=0,ctx,gain,source,running=false,muted=false,origin=0,last=-1,notice=0;
-const sequence=arrange(map);
-let phrase=0;
-const labels=['SOLID','WIRE','DEPTH'];
+let ctx,gain,source,running=false,muted=false,origin=0,last=-1,phrase=0;
+const cuts=Array.from({length:7},(_,i)=>map.ticks[(28+i*2)*96].sample);
+const lengthSamples=cuts[6]-cuts[0];
 const perf={frames:0,skips:0,cost:[]};
-function draw(sample){
- const q=lookup(map,sample),t=sample/map.rate;
- const next=sequence.findLastIndex(c=>c.start<=sample);
- if(running&&next!==phrase){
-  phrase=next;mode=sequence[phrase].mode;notice=0;
- }
+function draw(offset){
+ const sample=cuts[0]+offset%lengthSamples,q=lookup(map,sample);
+ phrase=cuts.findLastIndex(c=>c<=sample);
  const age=(sample-map.ticks[q.index-q.index%24].sample)/map.rate;
- const pulse=Math.exp(-10*age);
- render(s,t,q,mode,pulse,sequence[phrase]);
+ showDuel(s,(sample-cuts[phrase<3?0:3])/map.rate,phrase,Math.exp(-10*age));
  if(!running){
-
-  for(let y=216;y<251;y++)s.span(y,55,265,1);
-  lettering(s,'PRESS TO PLAY',221,1,14);
-  lettering(s,labels[mode],236,1,15);
- }else if(performance.now()<notice)lettering(s,labels[mode],227,1,14);
+  for(let y=216;y<255;y++)s.span(y,55,265,1);
+  lettering(s,'PRESS TO PLAY',222,1,14);
+  lettering(s,'1 ORBIT    2 SIGNAL',238,1,15);
+ }
  s.rgba();context.putImageData(image,0,0);
-}
-function profile(i){
- mode=i;notice=performance.now()+1550;
- if(!running)draw(0);
 }
 function clockTime(){
  if(!source)return (performance.now()-origin)/1000;
@@ -897,37 +955,48 @@ function frame(){
   if(last>=0&&index>last+1)perf.skips+=index-last-1;
   last=index;
   const before=performance.now();
-  draw(index*882%map.loopSamples);
+  draw(index*882);
   perf.cost[perf.frames++%1500]=performance.now()-before;
  }
  requestAnimationFrame(frame);
 }
-async function begin(silent=false){
- if(running)return;
+function select(which){
+ const offset=(cuts[which*3]-cuts[0])/map.rate;
+ if(source){
+  source.stop();
+  const b=source.buffer;
+  source=ctx.createBufferSource();source.buffer=b;source.loop=true;source.connect(gain);
+  origin=ctx.currentTime-offset;source.start(0,offset);
+ }else origin=performance.now()-offset*1000;
+ last=-1;
+}
+async function begin(silent=false,which=0){
+ if(running)return select(which);
+
  running=true;
  try{
   if(!silent){
    ctx=new AudioContext();await ctx.resume();
-   const b=ctx.createBuffer(2,map.loopSamples,map.rate);
-   b.copyToChannel(track.L,0);b.copyToChannel(track.R,1);
+   const b=ctx.createBuffer(2,lengthSamples,map.rate);
+   b.copyToChannel(track.L.subarray(cuts[0],cuts[6]),0);b.copyToChannel(track.R.subarray(cuts[0],cuts[6]),1);
    gain=ctx.createGain();gain.gain.value=muted?0:.85;gain.connect(ctx.destination);
    source=ctx.createBufferSource();source.buffer=b;source.loop=true;source.connect(gain);
-   origin=ctx.currentTime+.06;source.start(origin);
+   const offset=(cuts[which*3]-cuts[0])/map.rate;origin=ctx.currentTime-offset;source.start(0,offset);
   }
  }catch{source=null}
- if(!source)origin=performance.now();
- notice=0;frame();
+ if(!source)select(which);
+ frame();
 }
 document.addEventListener('keydown',e=>{
  if(e.repeat||e.altKey||e.ctrlKey||e.metaKey)return;
  const key=e.key.toLowerCase();
- if(['1','2','3'].includes(key))profile(Number(key)-1);
+ if(['1','2'].includes(key))begin(false,Number(key)-1);
  else if(key==='m'){muted=!muted;gain?.gain.setTargetAtTime(muted?0:.85,ctx.currentTime,.009)}
  else if(!running)begin(key==='s');
 });
-canvas.onclick=()=>running?profile((mode+1)%3):begin();
+canvas.onclick=()=>begin(false,running&&phrase<3?1:0);
 document.addEventListener('visibilitychange',()=>{
  last=-1;if(!document.hidden&&ctx?.state==='suspended')ctx.resume().catch(()=>{});
 });
-init(s);profile(0);
+init(s);draw(0);
 </script></body></html>
