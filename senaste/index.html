@@ -44,7 +44,7 @@ footer{justify-content:flex-start;flex-wrap:wrap;gap:8px}footer button{font:14px
 </head>
 <body>
 <main>
-<header><b>SWERCER</b><span>03.2 &nbsp;/&nbsp; TIDIG TRANCE</span></header>
+<header><b>SWERCER</b><span>03.3 &nbsp;/&nbsp; TIDIG TRANCE</span></header>
 <section aria-label="Spelare">
 <div class="line"><strong id="track"></strong><small>4 KANALER &nbsp; / &nbsp; BALANCED</small></div>
 <h1>Phase Circuit II</h1>
@@ -52,7 +52,7 @@ footer{justify-content:flex-start;flex-wrap:wrap;gap:8px}footer button{font:14px
 <div id="wavebox"><canvas width="1440" height="160" aria-hidden="true"></canvas>
 <input type="range" min="0" max="1000" value="0" id="seek" aria-label="Position i låten"></div>
 <div class="line"><output>00:00</output><small id="meta"></small></div>
-<div class="controls">
+<p id="cue" style="color:var(--ink);font-family:monospace"></p><div class="controls">
 <button id="play">▶ Spela</button>
 <button id="stop">■ Stopp</button>
 <button id="loop" aria-pressed="true">↻ Loop</button>
@@ -63,7 +63,7 @@ footer{justify-content:flex-start;flex-wrap:wrap;gap:8px}footer button{font:14px
 <h2>Hoppa i låten</h2>
 <p>Välj ett parti eller tryck 1–8. Provet loopar efter 64 takter.</p>
 <div id="choices"></div>
-<footer><span>Ladda ner</span><button id="wave">WAV</button><button id="mod">MOD</button><button id="html">Spelare offline</button></footer>
+<footer><span>Ladda ner</span><button id="wave">WAV</button><button id="mod">MOD</button><button id="json">Tidskarta</button><button id="html">Spelare offline</button></footer>
 </main>
 <script>const periods=[856,808,762,720,678,640,604,570,538,508,480,453,428,404,381,360,339,320,302,285,269,254,240,226,214,202,190,180,170,160,151,143,135,127,120,113];
 function encode(bank,patterns,order){
@@ -601,10 +601,38 @@ function album(){
  return renderSet([{id:'03.2',title:'Phase Circuit II',key:'E-moll',bpm:138,compose:full}],-16.75);
 }
 
+// Takt och slag räknas från 1, sample och trackerindex från 0.
+function cueMap(m){
+ const ticks=m.cues.map(({sample,order,pattern,row,tick,notes,cells})=>({
+  sample,order,pattern,row,tick,
+  events:notes.map(channel=>{
+   const [instrument,period,effect,param]=cells[channel];
+   return {channel,instrument,period,effect,param};
+  })
+ }));
+ const markers=[[1,'INTRO'],[9,'THEME'],[17,'VALLEY'],[25,'FLIGHT'],[33,'VECTOR'],
+  [41,'BREAK'],[45,'GAG'],[49,'GREETS'],[57,'FINALE'],[61,'OUTRO']].map(([bar,id])=>{
+   const index=(bar-1)*96;
+   return {id,bar,index,sample:ticks[index].sample};
+  });
+ return {title:m.title,rate:m.rate,loopSamples:m.L.length,bpm:m.bpm,speed:6,markers,ticks};
+}
+function lookup(map,frame){
+ const sample=frame%map.loopSamples;
+ let lo=0,hi=map.ticks.length;
+ while(hi-lo>1){
+  const mid=(lo+hi)>>1;
+  if(map.ticks[mid].sample<=sample)lo=mid;else hi=mid;
+ }
+ return {index:lo,bar:1+Math.floor(lo/96),beat:1+Math.floor(lo/24)%4,
+  marker:map.markers.findLast(q=>q.index<=lo).id};
+}
+
 'use strict';
 const find=s=>document.querySelector(s);
 const original='<!doctype html>\n'+document.documentElement.outerHTML;
 const tracks=album(),canvas=find('canvas'),pen=canvas.getContext('2d');
+const map=cueMap(tracks[0]);
 const seek=find('#seek'),play=find('#play'),loopButton=find('#loop'),muteButton=find('#mute');
 const palette=['#80efda','#ffb36b'];
 let ctx,master,source,fade,animation,started=0,position=0,selected=0,looping=true,muted=false,serial=0;
@@ -635,7 +663,9 @@ function time(){
 function display(){
  cancelAnimationFrame(animation);
  const m=tracks[selected],now=time(),ratio=now/m.duration;
- mark(now);
+ const q=lookup(map,Math.min(map.loopSamples-1,Math.floor(now*map.rate)));
+ mark(q.index);
+ find('#cue').textContent=q.marker+' · Takt '+q.bar+' / 64 · Slag '+q.beat;
  find('output').textContent=clock(now)+' / '+clock(Math.round(m.duration));
  seek.value=Math.round(ratio*1000);
  seek.setAttribute('aria-valuetext',now.toFixed(1)+' s');
@@ -692,8 +722,8 @@ async function start(at=0,sync=false){
  }
 }
 let active=-1;
-function mark(now){
- const i=Math.min(7,Math.floor(now*8/tracks[0].duration));
+function mark(index){
+ const i=Math.min(7,Math.floor(index/768));
  if(i===active)return;
  active=i;
  cards.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
@@ -733,9 +763,10 @@ function download(ext){
  const m=tracks[selected];
  saveAs(ext==='wav'?wav(m):m.bytes,m.id+'-'+m.title.replaceAll(' ','-')+'.'+ext,'audio/'+ext);
 }
+find('#json').onclick=()=>saveAs(JSON.stringify(map),'Phase-Circuit-II.cues.json','application/json');
 find('#wave').onclick=()=>download('wav');
 find('#mod').onclick=()=>download('mod');
-find('#html').onclick=()=>saveAs(original,'SWERCER-03.2.html','text/html');
+find('#html').onclick=()=>saveAs(original,'SWERCER-03.3.html','text/html');
 display();
 </script>
 </body></html>
