@@ -44,7 +44,7 @@ footer{justify-content:flex-start;flex-wrap:wrap;gap:8px}footer button{font:14px
 </head>
 <body>
 <main>
-<header><b>SWERCER</b><span>02.2 &nbsp;/&nbsp; TIDIG TRANCE</span></header>
+<header><b>SWERCER</b><span>03.1 &nbsp;/&nbsp; TIDIG TRANCE</span></header>
 <section aria-label="Spelare">
 <div class="line"><strong id="track"></strong><small>4 KANALER &nbsp; / &nbsp; BALANCED</small></div>
 <h1>Phase Circuit II</h1>
@@ -60,8 +60,8 @@ footer{justify-content:flex-start;flex-wrap:wrap;gap:8px}footer button{font:14px
 </div>
 <div role="alert"></div>
 </section>
-<h2>Jämför B2 och B</h2>
-<p>Välj 1 för den nya versionen eller 2 för originalet. Växla mitt i låten för att höra samma takt med matchad ljudstyrka.</p>
+<h2>Hoppa i låten</h2>
+<p>Välj ett parti eller tryck 1–4. Provet loopar efter 32 takter.</p>
 <div id="choices"></div>
 <footer><span>Ladda ner</span><button id="wave">WAV</button><button id="mod">MOD</button><button id="html">Spelare offline</button></footer>
 </main>
@@ -285,74 +285,6 @@ function song(){
 
 
 
-// Phase Circuit · e-moll · 138 BPM. Basens synkoper svarar på fjärdedelspulsen.
-function acid(){
- const patterns=[[],[],[],[]];
- const roots=[4,4,0,2,4,7,0,2,9,0,2,11,4,7,0,11];
- const lines=[
-  [[0,23],[3,28],[7,26],[10,23],[14,19]],
-  [[0,19],[3,26],[6,23],[10,19],[14,21]],
-  [[0,19],[3,24],[7,23],[10,19],[14,16]],
-  [[0,18],[3,21],[6,26],[10,30],[14,26]],
-  [[0,18],[3,23],[6,27],[10,30],[12,27],[14,23]]
- ];
- roots.forEach((root,b)=>{
-  const put=(r,c,s,n,e=0,x=0)=>{ patterns[b>>2][(b%4*16+r)*4+c]=[s,n,e,x] };
-  const chord=(root===4||root===9)?11:12;
-  const cut=b>=8&&b<=11;
-  const full=b>=4&&!cut;
-  if(!cut){
-   for(const r of [0,4,8,12])put(r,0,1,12);
-   if(b===0)put(0,0,1,12,15,138);
-   if(b===7||b===15)put(15,0,1,12,12,40);
-   if(b===4||b===12)put(0,2,5,11);
-   for(const r of [2,6,10,14])put(r,2,4,13,12,r===2?24:29);
-   for(const r of [4,12])put(r,2,b<4?6:2,13);
-   if(b%2)for(const r of [3,9])put(r,2,3,15);
-   if(b===3||b===7)put(14,2,14,24);
-   if(b===15)put(14,2,2,16,14,0x93);
-   // Förskjut accenterna mellan takterna.
-   const bass=b%2?[[1,0],[2,12],[4,0],[6,7],[7,0],[9,0],[10,12],[13,7],[14,12],[15,7]]:
-                  [[1,0],[2,0],[3,12],[6,7],[7,0],[9,0],[10,0],[11,12],[14,7]];
-   for(const [r,n] of bass)put(r,1,8,root+n,12,r%4===1?15:n===12?21:24);
-   for(const r of [5,8,12])put(r,1,0,null,10,5);
-   put(0,1,0,null,12,0);
-   if(!(b%2))put(15,1,0,root+12,3,31);
-   if(full){
-    for(const [r,n] of lines[b===15?4:b%4]){
-     put(r,3,9,n,10,2);
-     put(r+1,3,0,null,10,r%2?3:2);
-    }
-    if(b>=12)for(const r of [0,8])put(r,2,chord,root+12,12,38);
-   }else{
-    for(const r of [2,7,10])put(r,3,chord,root+12,10,5);
-    put(14,3,10,[23,28,24,26][b],12,29);
-   }
-  }else{
-   // Fyra takters avbrott. Eko i motsatt kanal, följt av virvelupptakt.
-   put(0,0,chord,root+12);
-   put(8,0,chord,root+12,12,41);
-   put(0,1,7,root,12,14);
-   put(8,1,7,root+12,10,4);
-   put(10,1,0,null,10,2);
-   const notes=[[21,28,24,23],[19,24,28,26],[21,26,30,33],[23,27,30,27]][b-8];
-   notes.forEach((n,j)=>{
-    put(j*4,2,10,n);
-    put(j*4+2,3,10,n,12,20);
-   });
-   if(b===10)put(12,3,14,14);
-   if(b===11){
-    for(const r of [0,4,6,8,9,10,11,12,13])put(r,3,2,10+Math.floor(r/3),12,21+2*r);
-    put(14,3,14,24);
-   }
-  }
- });
- return encode(instruments(),patterns,[0,1,2,3]);
-}
-
-
-
-
 // Phase Circuit II. Samma E-moll, tempo och fyra fraser som B.
 // Korta originalsamplingar med successivt öppnare klang. Inga extra mixkanaler.
 function tranceBank(){
@@ -499,15 +431,81 @@ function renderSet(catalogue,ceiling=-15){
 
 
 
-
-const comparison=[
- {id:'B2',title:'Phase Circuit II',bpm:138,key:'E-moll',style:'Tidig trance',detail:'Rund bas mellan slagen och ett växande syntmotiv. Vid 0:14 tar mjuka ackord och eko över.',compose:trance},
- {id:'B',title:'Phase Circuit',bpm:138,key:'E-moll',style:'Original',detail:'Den första versionen med synkoperad acidbas, korta ackord och klocktoner i mellanpartiet.',compose:acid}
+const chapters=[
+ ['Förspel','Klockor och långsamt växande ackord'],
+ ['Huvudtema','B2 med bas på efterslagen'],
+ ['Över dalen','En ny melodistämma svarar på temat'],
+ ['Återkomst','Eko, virvelupptakt och full puls']
 ];
-
+function half(){
+ const p=Array.from({length:8},()=>[]);
+ // Förspel. En gles version av B–E–D–B–G, sedan öppnas pulsen.
+ function bar(b){
+  return (r,c,s,n,v)=>{p[b>>2][(b%4*16+r)*4+c]=[s,n,12,v]};
+ }
+ const chords=[[21,16,4],[22,12,12],[22,19,7],[22,14,2],
+               [21,16,4],[22,12,12],[21,9,9],[22,11,11]];
+ const calls=[[23,28,26],[23,19,16],[19,23,26],[21,18,14],
+              [23,28,26],[23,24,19],[21,24,28],[23,27,30]];
+ chords.forEach(([pad,n,low],b)=>{
+  const hit=bar(b);
+  hit(0,1,pad,n,33);
+  if(n>=16)hit(10,1,pad,n,24);
+  for(const [k,r] of [0,6,10].entries()){
+   hit(r,3,b<4?10:17,calls[b][k],b<4?29:26);
+   hit(r+3,2,16,calls[b][k],13);
+  }
+  if(b<2)hit(0,0,14,0,12);
+  else if(b<4)for(const r of [0,8])hit(r,0,1,11,36);
+  else for(const r of [0,4,8,12]){
+   hit(r,0,1,12,46);
+   hit(r+2,1,20,low,24);
+   hit(r+2,2,3,14,18);
+  }
+  if(b===7){
+   for(const r of [8,10,12,13,14])hit(r,2,2,10+(r-8),18+3*(r-8));
+   hit(12,0,14,12,26);
+  }
+ });
+ p[0][0]=[14,0,15,138];
+ // Ny åttatakters melodi. Halvtakt med mjukt svar, sedan tillbaka till fjärdedelar.
+ const flight=[
+  [12,12,[28,26,24,19]],[14,2,[21,26,30,28]],
+  [16,4,[31,30,28,23]],[11,11,[26,23,18,21]],
+  [12,12,[28,31,33,31]],[19,7,[26,23,19,23]],
+  [14,2,[21,26,30,33]],[16,4,[31,28,26,23]]
+ ];
+ flight.forEach(([root,low,line],i)=>{
+  const hit=bar(i+16),minor=i===2||i===3||i===7;
+  hit(0,2,minor?21:22,root,32);
+  hit(9,2,minor?11:12,root,34);
+  for(const [k,r] of [0,3,7,12].entries()){
+   hit(r,3,i<4?10:18,line[k],k===0?32:26);
+   if(i<4)hit(r+2,1,16,line[k],13);
+  }
+  if(i<4){
+   hit(0,0,1,12,46);hit(8,0,6,11,37);
+   hit(0,1,20,low,29);hit(6,1,20,low,20);hit(10,1,20,low,25);
+  }else{
+   for(const r of [0,4,8,12]){
+    hit(r,0,1,12,50);hit(r+2,1,20,low,30);
+    hit(r+3,1,0,null,8);
+   }
+   for(const r of [6,14])hit(r,2,4,13,24);
+   hit(15,3,16,line[3],12);
+  }
+  if(i===7)hit(12,0,14,12,25);
+ });
+ // Kopiera endast mönsterdata från det godkända provet. Samma 22 instrument.
+ const bytes=encode(tranceBank(),p,[0,1,2,3,4,5,6,7]),ref=trance();
+ for(const [from,to] of [[0,2],[1,3],[2,6],[3,7]]){
+  const pos=1084+from*1024;
+  bytes.set(ref.slice(pos,pos+1024),1084+to*1024);
+ }
+ return bytes;
+}
 function listen(){
- // Behåll referensnivån från 02.1 så att originalets PCM är identisk.
- return renderSet(comparison,-16.753424994687165);
+ return renderSet([{id:'03.1',title:'Phase Circuit II',key:'E-moll',bpm:138,compose:half}],-16.75);
 }
 
 'use strict';
@@ -518,12 +516,16 @@ const seek=find('#seek'),play=find('#play'),loopButton=find('#loop'),muteButton=
 const palette=['#80efda','#ffb36b'];
 let ctx,master,source,fade,animation,started=0,position=0,selected=0,looping=true,muted=false,serial=0;
 const clock=s=>'00:'+String(Math.floor(s)).padStart(2,'0');
-const cards=tracks.map((m,i)=>{
+const cards=chapters.map(([name],i)=>{
  const b=document.createElement('button');
- b.style.setProperty('--tone',palette[i]);
- b.innerHTML='<em>'+(i+1)+'<small>'+m.bpm+' BPM</small></em>'+m.title+'<span>'+m.style+'</span>';
- b.onclick=()=>select(i,true);
+ b.style.setProperty('--tone',palette[0]);
+ const at=tracks[0].cues[i*768].sample/tracks[0].rate;
+ b.innerHTML='<em>'+(i+1)+'<small>'+clock(Math.round(at))+'</small></em>'+name;
+ b.onclick=()=>start(at);
  find('#choices').append(b);
+ return b;
+});
+tracks.forEach(m=>{
  const bins=240;
  m.bars=Array.from({length:bins},(_,j)=>{
   let sum=0;
@@ -531,7 +533,6 @@ const cards=tracks.map((m,i)=>{
   for(let k=from;k<to;k++)sum+=m.L[k]**2+m.R[k]**2;
   return Math.min(75,Math.max(3,Math.sqrt(sum/(2*(to-from)))*310));
  });
- return b;
 });
 function time(){
  if(!source)return position;
@@ -541,6 +542,7 @@ function time(){
 function display(){
  cancelAnimationFrame(animation);
  const m=tracks[selected],now=time(),ratio=now/m.duration;
+ mark(now);
  find('output').textContent=clock(now)+' / '+clock(Math.round(m.duration));
  seek.value=Math.round(ratio*1000);
  seek.setAttribute('aria-valuetext',now.toFixed(1)+' s');
@@ -596,16 +598,15 @@ async function start(at=0,sync=false){
   find('[role=alert]').textContent='Det gick inte att starta ljudet. Ladda ner WAV för att lyssna.';
  }
 }
-function select(i,auto){
- selected=i;position=0;
- const m=tracks[i];
+let active=-1;
+function mark(now){
+ const i=Math.min(3,Math.floor(now*4/tracks[0].duration));
+ if(i===active)return;
+ active=i;
  cards.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
- document.documentElement.style.setProperty('--ink',palette[i]);
- find('#track').textContent='SPÅR '+m.id;
- find('h1').textContent=m.title;
- find('#detail').textContent=m.detail;
- find('#meta').textContent=m.key+'  /  '+m.bpm+' BPM';
- display();if(auto)start(0,true);
+ find('#track').textContent='FÖRSTA HALVAN';
+ find('#detail').textContent=chapters[i].join(' · ');
+ find('#meta').textContent='E-moll / 138 BPM';
 }
 play.onclick=()=>source?stop(time()):start(position);
 find('#stop').onclick=()=>stop();
@@ -628,7 +629,7 @@ document.addEventListener('keydown',e=>{
  if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
  const key=e.key.toLowerCase();
  if(key==='m')muteButton.click();
- if(key==='1'||key==='2')select(Number(key)-1,true);
+ if('1234'.includes(key)&&key.length===1)cards[Number(key)-1].click();
 });
 function saveAs(data,name,type){
  const a=document.createElement('a');
@@ -641,7 +642,7 @@ function download(ext){
 }
 find('#wave').onclick=()=>download('wav');
 find('#mod').onclick=()=>download('mod');
-find('#html').onclick=()=>saveAs(original,'SWERCER-02.2.html','text/html');
-select(0,false);
+find('#html').onclick=()=>saveAs(original,'SWERCER-03.1.html','text/html');
+display();
 </script>
 </body></html>
