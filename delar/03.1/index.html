@@ -1,0 +1,648 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>SWERCER · Phase Circuit II</title>
+<style>:root{color-scheme:dark;--a:#76efce;--b:#ffb36b;--c:#bea9ff;--ink:var(--a)}
+*{box-sizing:border-box}
+body{margin:0;background:#090e18;color:#f4f6ff;font:16px/1.5 system-ui,sans-serif}
+main{width:min(92%,800px);margin:clamp(18px,4vh,48px) auto}
+header,.line,.controls,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header,small,strong,output,footer,em{font:600 13px ui-monospace,Consolas,monospace;letter-spacing:.045em;font-style:normal}
+header b{font:bold 20px system-ui;letter-spacing:.18em}header span,small,p,footer{color:#b4c3db}
+section{padding:clamp(18px,4vw,32px);border:1px solid #30435e;border-radius:16px;background:linear-gradient(130deg,#17263b,#10182a);margin:20px 0 24px}
+strong,h1,output{color:var(--ink)}h1{font-size:clamp(32px,7vw,60px);letter-spacing:-.05em;line-height:1.04;margin:16px 0 8px}
+p{margin:4px 0;font-size:15px}#detail{min-height:3em;max-width:60ch}
+#wavebox{position:relative;margin:10px 0;height:clamp(65px,10vh,95px)}
+canvas,input{width:100%;height:100%;position:absolute;inset:0}
+input{opacity:0;cursor:pointer;margin:0}#wavebox:focus-within,button:focus-visible{outline:2px solid white;outline-offset:3px}
+.controls{margin-top:22px;justify-content:flex-start;gap:8px}
+button{color:inherit;background:#141e30;padding:12px 16px;font:600 15px system-ui;cursor:pointer;border:1px solid #364762;border-radius:8px}
+#play{background:var(--ink);color:#091422;min-width:116px}#mute{margin-left:auto}
+.controls button[aria-pressed=true]{color:var(--ink);border-color:var(--ink)}
+button:hover{border-color:white}button:disabled{opacity:.7}
+h2{font-size:20px;margin:0}#choices{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:16px 0 20px}
+#choices button{text-align:left;padding:16px;display:grid;gap:5px;font-size:19px}
+#choices button[aria-pressed=true]{border-color:var(--tone);background:color-mix(in srgb,var(--tone) 9%,#101927)}
+em{color:var(--tone);display:flex;align-items:center;justify-content:space-between}
+#choices span{font-size:14px;color:#c3cee0;font-weight:400}
+footer{justify-content:flex-start;flex-wrap:wrap;gap:8px}footer button{font:14px system-ui;padding:7px 12px;background:transparent}footer span{margin-right:5px}
+[role=alert]:not(:empty){margin-top:12px;color:#ffd2b5}
+@media(max-width:650px){
+ header b{font-size:16px}small,strong,output,header,footer{font-size:11px}
+ section{margin:14px 0 17px}p{font-size:14px}#detail{min-height:4.5em}
+ #choices{grid-template-columns:1fr;gap:7px;margin:12px 0}
+ #choices button{grid-template-columns:26px 1fr auto;align-items:center;padding:11px;font-size:16px}
+ #choices span{font-size:12px}em small{display:none}
+ .controls{gap:5px;margin-top:13px}button{font-size:13px;padding:10px 8px}#play{min-width:77px}
+ footer button{font-size:12px;padding:8px}footer span{display:none}
+}
+@media(max-width:390px){#choices button{font-size:14px}button{font-size:12px;padding:10px 5px}#play{min-width:63px}#choices span{font-size:11px}small,strong,output{font-size:10px}.line{gap:4px}}
+</style>
+</head>
+<body>
+<main>
+<header><b>SWERCER</b><span>03.1 &nbsp;/&nbsp; TIDIG TRANCE</span></header>
+<section aria-label="Spelare">
+<div class="line"><strong id="track"></strong><small>4 KANALER &nbsp; / &nbsp; BALANCED</small></div>
+<h1>Phase Circuit II</h1>
+<p id="detail"></p>
+<div id="wavebox"><canvas width="1440" height="160" aria-hidden="true"></canvas>
+<input type="range" min="0" max="1000" value="0" id="seek" aria-label="Position i låten"></div>
+<div class="line"><output>00:00</output><small id="meta"></small></div>
+<div class="controls">
+<button id="play">▶ Spela</button>
+<button id="stop">■ Stopp</button>
+<button id="loop" aria-pressed="true">↻ Loop</button>
+<button id="mute" aria-pressed="false">Ljud av</button>
+</div>
+<div role="alert"></div>
+</section>
+<h2>Hoppa i låten</h2>
+<p>Välj ett parti eller tryck 1–4. Provet loopar efter 32 takter.</p>
+<div id="choices"></div>
+<footer><span>Ladda ner</span><button id="wave">WAV</button><button id="mod">MOD</button><button id="html">Spelare offline</button></footer>
+</main>
+<script>const periods=[856,808,762,720,678,640,604,570,538,508,480,453,428,404,381,360,339,320,302,285,269,254,240,226,214,202,190,180,170,160,151,143,135,127,120,113];
+function encode(bank,patterns,order){
+ const data=new Uint8Array(1084+1024*patterns.length+bank.reduce((n,s)=>n+s.pcm.length,0));
+ const word=(i,v)=>{data[i]=v>>8;data[i+1]=v};
+ const label=(i,s)=>data.set(new TextEncoder().encode(s),i);
+ label(0,'SWERCER / ICE RELAY');label(1080,'M.K.');
+ data[950]=order.length;data[951]=127;data.set(order,952);
+ let pos=1084+1024*patterns.length;
+ for(let j=0;j<31;j++){
+  const h=20+j*30,s=bank[j]; word(h+28,1);
+  if(!s)continue;
+  const {pcm,start=0,len=2,vol,tune=0}=s;
+  if(pcm.length%2||pcm.length>131070||start%2||len%2||start+len>pcm.length||vol>64||vol<0||tune>7||tune< -8)throw Error('Sample header');
+  label(h,s.name.slice(0,22));word(h+22,pcm.length/2);data[h+24]=tune&15;data[h+25]=vol;
+  word(h+26,start/2);word(h+28,len/2);data.set(pcm,pos);pos+=pcm.length;
+ }
+ patterns.forEach((p,k)=>p.forEach(([s,n,e=0,x=0],i)=>{
+  const v=periods[n]||0;
+  data.set([(s&16)|(v>>8),v,(s<<4)|e,x],1084+1024*k+4*i);
+ }));
+ return data;
+}
+function decode(d){
+ const word=i=>d[i]*256+d[i+1];
+ if(String.fromCharCode(...d.slice(1080,1084))!=='M.K.'||!d[950]||d[950]>128)throw Error('MOD header');
+ const order=d.slice(952,952+d[950]),bank=[null];
+ let pos=1084+1024*(1+Math.max(...order));
+ for(let i=20;i<950;i+=30){
+  const n=2*word(i+22),start=2*word(i+26),len=2*word(i+28),vol=d[i+25],tune=(d[i+24]^8)-8;
+  if(pos+n>d.length||vol>64||(len>2&&start+len>n))throw Error('Invalid sample');
+  bank.push({pcm:new Int8Array(d.slice(pos,pos+n).buffer),start,len,vol,tune});pos+=n;
+ }
+ return {bank,order,cell(k,row,c){
+  const i=1084+1024*k+row*16+c*4;
+  return [(d[i]&240)|(d[i+2]>>4),word(i)&4095,d[i+2]&15,d[i+3]];
+ }};
+}
+function timeline(mod,rate){
+ let speed=6,bpm=125,time=0;
+ const cues=[];
+ mod.order.forEach((pattern,order)=>{
+  for(let row=0;row<64;row++){
+   const cells=[0,1,2,3].map(c=>mod.cell(pattern,row,c));
+   for(const [,,e,x] of cells)if(e===15&&x){if(x<32)speed=x;else bpm=x}
+   for(let tick=0;tick<speed;tick++){
+    cues.push({order,pattern,row,tick,speed,bpm,sample:Math.round(time),cells});
+    time+=rate*2.5/bpm;
+   }
+  }
+ });
+ return {cues,length:Math.round(time)};
+}
+function voice(){
+ return {p:0,vol:0,pos:0,phase:0,slide:0,depth:0,vib:0,offset:0,active:false};
+}
+function step(v,bank,[s,p,e,x],t){
+ const hi=x>>4,lo=x&15,ext=e===14?hi:-1;
+ v.trigger=false;
+ if(t===(ext===13?lo:0)){
+  if(s){v.inst=bank[s];v.vol=v.inst.vol}
+  if(e===9&&x)v.offset=x*256;
+  if(p&&e===3)v.goal=p;
+  else if(p&&v.inst){
+   v.s=v.inst;v.active=v.trigger=true;v.p=p;v.phase=0;v.pos=e===9?v.offset:0;
+  }
+  if(e===12)v.vol=Math.min(x,64);
+  if(e===3&&x)v.slide=x;
+  if(e===4){if(hi)v.vib=hi;if(lo)v.depth=lo}
+ }
+ if(ext===12&&t===lo)v.vol=0;
+ if(ext===9&&lo&&t&&t%lo===0&&v.s){v.active=v.trigger=true;v.pos=0}
+ if(t){
+  if(e===1)v.p=Math.max(113,v.p-x);
+  if(e===2)v.p=Math.min(856,v.p+x);
+  if(e===3&&v.goal)v.p+=Math.sign(v.goal-v.p)*Math.min(v.slide,Math.abs(v.goal-v.p));
+  if(e===10)v.vol=Math.max(0,Math.min(64,v.vol+(hi||-lo)));
+ }
+ let pitch=v.p;
+ if(e===0&&x)pitch/=2**([0,hi,lo][t%3]/12);
+ if(e===4&&t){pitch+=Math.sin(v.phase*Math.PI/32)*v.depth*2;v.phase=(v.phase+v.vib)%64}
+ v.hz=v.active?3546894.6*2**(v.s.tune/96)/pitch:0;
+}
+
+
+function mix(bytes,profile=1,rate=44100){
+ const mod=decode(bytes),{length,cues}=timeline(mod,rate);
+ const vs=Array.from({length:4},()=>voice()),L=new Float32Array(length),R=new Float32Array(length);
+ const cross=[0,.27,.39][profile],alpha=[1,1-Math.exp(-2*Math.PI*6200/rate),.88][profile];
+ for(let k=0;k<cues.length;k++){
+  const q=cues[k],end=cues[k+1]?.sample??length;
+  q.notes=[];
+  for(let c=0;c<4;c++){
+   const v=vs[c];step(v,mod.bank,q.cells[c],q.tick);
+   if(v.trigger)q.notes.push(c);
+   if(!v.active)continue;
+   const {pcm,start,len}=v.s,stop=len>2?start+len:pcm.length;
+   const a=c===0||c===3?L:R,b=a===L?R:L,dx=v.hz/rate;
+   for(let i=q.sample;i<end;i++){
+    if(v.pos>=stop){
+     if(len<=2){v.active=false;break}
+     v.pos=start+(v.pos-start)%len;
+    }
+    const j=Math.floor(v.pos),f=v.pos-j;
+    let y=pcm[j];
+    if(profile===2)y+=f*((j+1<stop?pcm[j+1]:len>2?pcm[start]:0)-y);
+    y*=v.vol/8192;a[i]+=y;b[i]+=y*cross;v.pos+=dx;
+   }
+  }
+ }
+ let peak=0,power=0;
+ for(const ch of [L,R]){
+  let z=0;
+  for(let i=0;i<length;i++){
+   z+=alpha*(ch[i]-z);
+   const v=ch[i]=z*Math.min(1,i/96,(length-1-i)/120);
+   peak=Math.max(peak,Math.abs(v));power+=v*v;
+  }
+ }
+ return {L,R,cues,rate,peak,rms:Math.sqrt(power/(2*length))};
+}
+function profiles(bytes){
+ const all=[0,1,2].map(n=>mix(bytes,n));
+ const target=Math.min(.145,...all.map(m=>.88*m.rms/m.peak));
+ for(const m of all){
+  const gain=target/m.rms;
+  for(const a of [m.L,m.R])for(let i=0;i<a.length;i++)a[i]*=gain;
+  m.peak*=gain;m.rms=target;
+ }
+ return all;
+}
+function wav({L,R,rate}){
+ const a=new Uint8Array(44+4*L.length),d=new DataView(a.buffer);
+ const str=(i,s)=>a.set(new TextEncoder().encode(s),i),u=(i,n)=>d.setUint32(i,n,true);
+ str(0,'RIFF');u(4,a.length-8);str(8,'WAVEfmt ');u(16,16);u(20,131073);u(24,rate);
+ u(28,rate*4);u(32,1048580);str(36,'data');u(40,a.length-44);
+ for(let i=0;i<L.length;i++){
+  d.setInt16(44+4*i,Math.round(L[i]*32767),true);
+  d.setInt16(46+4*i,Math.round(R[i]*32767),true);
+ }
+ return a;
+}
+
+
+function instruments(){
+ const bank=[],rate=3546894.6/428,S=Math.sin,E=Math.exp,T=Math.PI*2;
+ let seed=8127,prev=0;
+ function noise(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;const n=seed/2147483648-1,y=n-prev*.74;prev=n;return y}
+ function add(name,vol,n,fn,len=2){
+  const a=Array.from({length:n},(_,i)=>fn(i/rate,T*i/32,i)*(len===2?Math.min(1,i/9,(n-1-i)/120):Math.min(1,i/24)));
+  const dc=a.reduce((s,x)=>s+x,0)/n,peak=Math.max(...a.map(x=>Math.abs(x-dc)));
+  bank.push({name,vol,pcm:Int8Array.from(a,x=>Math.round(123*(x-dc)/peak)),len,start:len>2?n-len:0});
+ }
+ add('Frost kick',58,3600,t=>S(T*(51*t+3.4*(1-E(-47*t))))*E(-10*t)+noise()*.35*E(-350*t));
+ add('Glacier snare',52,3000,t=>noise()*.8*E(-15*t)+S(T*(178*t+.7*(1-E(-55*t))))*E(-24*t));
+ for(const [name,n] of [['Tick',540],['Open',2240],['Crash',10800]])add(name,n===540?19:25,n,(t,x)=>E(-4*t*rate/n)*(noise()+.35*S(11.3*x)*S(3.2*x)));
+ add('Clap',40,2600,t=>noise()*(t<.04?.9*E(-160*(t%.013)):.7*E(-19*(t-.04))));
+ for(const acid of [0,1])add(acid?'Wire acid':'Sub rotor',acid?21:23,3072,(t,x,i)=>{
+  x/=4;let y=S(x)+.42*S(2*x);
+  for(let k=3;k<19;k++)y+=S(k*x)*(1/k+(acid?.26:.1)*E(-((k-3-10*E(-24*t))**2)/4))*(.2+.8*E(-17*t));
+  return Math.tanh(1.45*y);
+ },128);
+ add('Ice lead',25,6144,(t,x)=>Math.tanh(S(x)+.38*S(2*x)+.42*S(3*x)+.18*S(5*x)+.26*S(6*x)*E(-20*t))*(.6+.4*E(-10*t)),32);
+ add('Bell keys',30,9600,(t,x)=>(S(x+.95*S(2.01*x)*E(-10*t))+.22*S(3.99*x)*E(-9*t))*E(-4*t));
+ for(const third of [3,4])add(third===3?'Minor mist':'Major mist',46,14592,(t,x)=>{
+  let y=0;
+  for(const k of [0,third,7]){
+   const z=x*2**(k/12);
+   y+=S(z)+.7*S(z*1.006)+.28*S(z*2)+.18*S(z*3);
+  }
+  return y*(1-E(-48*t))*E(-1.6*t);
+ });
+ add('Orchestra hit',43,7200,(t,x)=>(S(x)+S(1.5*x)+S(2.01*x)+S(3*x)+noise()*.16)*E(-6*t));
+ add('Reverse',32,4096,(t,x,i)=>noise()*(i/4096)**3+.25*S(x)*(i/4096)**2);
+ add('Sweep',25,7000,t=>S(T*(90*t+1140*t*t))*S(t*3.71));
+ return bank;
+}
+function song(){
+ const patterns=[[],[]];
+ // Dm · Bb · F · C | Dm · Bb · Gm · A
+ const roots=[14,10,17,12,14,10,19,21];
+ const riffs=[
+ [[0,21],[3,24],[6,26],[10,29],[12,28],[14,26]],
+ [[0,22],[6,17],[8,21],[11,22],[14,24]],
+ [[0,21],[3,24],[6,29],[10,33],[14,31]],
+ [[0,28],[4,24],[7,19],[10,24],[12,28],[14,24]],
+ [[0,21],[3,24],[6,26],[9,29],[12,33],[14,31]],
+ [[0,29],[4,26],[6,22],[10,26],[12,29],[15,26]],
+ [[0,22],[3,26],[6,31],[10,29],[12,26],[14,22]],
+ [[0,21],[3,25],[6,28],[10,25],[12,21],[14,25]]];
+ roots.forEach((root,b)=>{
+  const put=(r,c,...cell)=>patterns[b>>2][(b%4*16+r)*4+c]=cell;
+  const bass=root>16?root-12:root;
+  for(const r of [0,2,4,6,8,10,12,14]){
+   const drum=r%8===4?2:r%8===0?1:r===6?4:3;
+   put(r,0,drum,12,0,0);
+  }
+  if(b===0)put(0,0,1,12,15,120);
+  if(b%2===0)put(11,0,1,12,12,40);
+  if(b===3||b===7){put(14,0,2,14,12,36);put(15,0,2,16,12,42)}
+  for(const [r,offset] of [[0,0],[3,12],[6,0],[8,0],[10,7],[14,12]]){
+   put(r,1,b>=4&&r===14?8:7,bass+offset,10,r===3||r===14?4:2);
+  }
+  for(const [r,n] of riffs[b]){
+   put(r,2,b===1||b===3?10:9,n,10,3);
+   if(riffs[b].every(([j])=>j!==r+1)&&r<15)put(r+1,2,0,null,4,0x42);
+  }
+  const chord=[0,4,6].includes(b)?11:12;
+  put(0,3,chord,root);
+  put(6,3,chord,root,12,39);
+  put(10,3,chord,root,12,42);
+  if(b===3)put(12,3,14,12);
+  if(b===7)put(12,3,5,12);
+ });
+ return encode(instruments(),patterns,[0,1]);
+}
+
+
+
+
+
+// Phase Circuit II. Samma E-moll, tempo och fyra fraser som B.
+// Korta originalsamplingar med successivt öppnare klang. Inga extra mixkanaler.
+function tranceBank(){
+ const bank=instruments(),rate=3546894.6/428,pi2=2*Math.PI;
+ function add(name,n,fn){
+  const a=Array.from({length:n},(_,i)=>fn(i/rate,pi2*i/32));
+  const dc=a.reduce((s,v)=>s+v,0)/n;
+  const edge=a.map((v,i)=>(v-dc)*Math.min(1,i/20,(n-1-i)/180));
+  const peak=Math.max(...edge.map(Math.abs));
+  bank.push({name,vol:28,pcm:Int8Array.from(edge,v=>Math.round(122*v/peak))});
+ }
+ // 16–19. Detunerad såg med mjuk resonans och avklingande övertoner.
+ for(const [j,cut] of [1.8,3.3,5.6,8.5].entries()){
+  add('Arc '+(j+1),5800,(t,x)=>{
+   const open=1.1+cut*Math.exp(-8*t);
+   let y=0;
+   for(let h=1;h<=10;h++){
+    const weight=1/(1+(h/open)**4)+.43*Math.exp(-(((h-open)/1.2)**2));
+    y+=weight*(Math.sin(h*x)+.59*Math.sin(h*x*1.0055+.23)+.48*Math.sin(h*x*.995))/h;
+   }
+   return Math.tanh(.75*y)*(1-Math.exp(-440*t))*Math.exp(-5.3*t);
+  });
+ }
+ // 20. Rund, kort oktavbas som lämnar plats åt nästa kick.
+ add('Undertow',3800,(t,x)=>{
+  const p=x/4+.14*(1-Math.exp(-200*t));
+  return Math.tanh(1.45*(Math.sin(p)+.42*Math.sin(2*p)+.37*Math.exp(-24*t)*Math.sin(4*p)))*Math.exp(-8*t);
+ });
+ // 21–22. Långsamt svällande öppna ackord med kvint och nia.
+ for(const third of [3,4])add(third===3?'Mist m9':'Mist add9',30000,(t,x)=>{
+  let y=0;
+  for(const [k,g] of [[0,1],[third,.6],[7,.82],[14,.32]]){
+   const z=x*2**(k/12);
+   y+=g*(Math.sin(z)+.76*Math.sin(z*1.0037)+.21*Math.sin(2*z*.997));
+  }
+  return y*(1-Math.exp(-8*t))*Math.exp(-.6*t);
+ });
+ return bank;
+}
+function trance(){
+ const patterns=[[],[],[],[]];
+ // Pedal i e. Längre harmonisk båge för första halvan och dominant inför återkomsten.
+ const roots=[4,4,0,2,4,7,0,2,9,0,2,11,4,7,0,11];
+ const motif={
+  4:[23,28,26,23,19,16], 7:[19,26,23,19,21,23],
+  0:[19,24,23,19,16,19], 2:[18,21,26,30,26,21],
+  9:[21,28,24,23,21,16],11:[18,23,27,30,27,23]
+ };
+ roots.forEach((root,b)=>{
+  const put=(r,c,s,n,e=0,v=0)=>{patterns[b>>2][(16*(b%4)+r)*4+c]=[s,n,e,v]};
+  const hit=(r,c,s,n,v)=>put(r,c,s,n,12,v);
+  const notes=motif[root],minor=root===4||root===9;
+  const pad=minor?21:22,base=root>7?root:root+12;
+  if(b>=8&&b<12){
+   // Utan kick i fyra takter. Dotted-eighth-svar i motsatt kanal.
+   hit(0,1,pad,base,38);
+   hit(0,0,7,root===0?12:root,12);
+   put(10,0,0,null,10,1);put(14,0,0,null,10,2);
+   for(const [k,r] of [0,4,8,12].entries()){
+    hit(r,3,17,notes[k],25);
+    hit(r+3,2,16,notes[k],13);
+   }
+   if(b===10)hit(12,0,14,12,22);
+   if(b===11){
+    for(const r of [0,4,8,10,12,13,14])hit(r,2,2,9+Math.floor(r/3),12+2*r);
+    hit(8,0,14,0,32);hit(15,3,18,23,13);
+   }
+   return;
+  }
+  for(const r of [0,4,8,12]){
+   hit(r,0,1,12,53);
+   // Bas på åttondelarna mellan slagen. Växla oktav inför ett frasslut.
+   const low=root===0?12:root;
+   hit(r,1,0,null,0);
+   hit(r+2,1,20,low,34);
+   put(r+3,1,0,null,10,5);
+   if(b>=4&&r===12&&b%2)hit(r+3,1,20,low+12,16);
+   hit(r+2,2,4,13,r===4||r===12?27:22);
+   if(r===4||r===12)hit(r,2,6,12,42);
+  }
+  if(b===0)put(0,0,1,12,15,138);
+  if(b===4||b===12)hit(0,2,5,12,28);
+  else hit(0,2,minor?11:12,base,35);
+  hit(8,2,minor?11:12,base,30);
+  if(b%4===3)hit(14,2,14,24,24);
+  // Grundmotivet B–E–D–B–G ur originalet. Svagare svar fyller luckorna.
+  const tone=[16,16,17,17,18,18,19,18,0,0,0,0,19,19,19,18][b];
+  const steps=[0,3,7,10,14];
+  for(const [k,r] of steps.entries()){
+   hit(r,3,tone,notes[k],k===1||k===3?27:23);
+   if(b>=2)hit(Math.min(15,r+2),3,16,notes[k],b>=12?13:9);
+  }
+  if(b>=4){
+   hit(6,3,tone,notes[0],14);
+   hit(13,3,tone,notes[5],14);
+  }
+  if(b===7||b===15)hit(15,3,16,23,10);
+ });
+ return encode(tranceBank(),patterns,[0,1,2,3]);
+}
+
+
+
+// K-vägd stereoenergi vid 44,1 kHz. Fönster på 400 ms med 100 ms steg.
+function loudness({L,R,rate}){
+ if(rate!==44100)throw Error('Expected 44.1 kHz');
+ const blocks=new Float64Array(Math.floor(L.length/4410));
+ for(const channel of [L,R]){
+  let x1=0,x2=0,y1=0,y2=0,z1=0,z2=0;
+  for(let i=0;i<blocks.length*4410;i++){
+   const x=channel[i];
+   const y=1.53084123*x-2.650979995*x1+1.16907908*x2+1.663655113*y1-.712595428*y2;
+   const z=y-2*y1+y2+1.989169674*z1-.989199036*z2;
+   blocks[Math.floor(i/4410)]+=z*z;
+   x2=x1;x1=x;y2=y1;y1=y;z2=z1;z1=z;
+  }
+ }
+ const windows=blocks.slice(3).map((_,i)=>(blocks[i]+blocks[i+1]+blocks[i+2]+blocks[i+3])/17640);
+ const gate=limit=>{
+  const kept=windows.filter(v=>v>limit);
+  if(!kept.length)throw Error('Empty audio');
+  return kept.reduce((s,v)=>s+v,0)/kept.length;
+ };
+ const floor=10**((-70+.691)/10);
+ return -.691+10*Math.log10(gate(Math.max(floor,gate(floor)/10)));
+}
+function renderSet(catalogue,ceiling=-15){
+ const tracks=catalogue.map(meta=>{
+  const bytes=meta.compose();
+  bytes.fill(0,0,20);
+  bytes.set(new TextEncoder().encode(meta.title.toUpperCase()));
+  const m=mix(bytes,1);
+  return {...meta,...m,bytes,level:loudness(m),duration:m.L.length/m.rate};
+ });
+ const target=Math.min(ceiling,...tracks.map(m=>m.level+20*Math.log10(.88/m.peak)));
+ for(const m of tracks){
+  const gain=10**((target-m.level)/20);
+  for(const a of [m.L,m.R])for(let i=0;i<a.length;i++)a[i]*=gain;
+  m.peak*=gain;m.rms*=gain;m.level=target;
+ }
+ return tracks;
+}
+
+
+
+
+const chapters=[
+ ['Förspel','Klockor och långsamt växande ackord'],
+ ['Huvudtema','B2 med bas på efterslagen'],
+ ['Över dalen','En ny melodistämma svarar på temat'],
+ ['Återkomst','Eko, virvelupptakt och full puls']
+];
+function half(){
+ const p=Array.from({length:8},()=>[]);
+ // Förspel. En gles version av B–E–D–B–G, sedan öppnas pulsen.
+ function bar(b){
+  return (r,c,s,n,v)=>{p[b>>2][(b%4*16+r)*4+c]=[s,n,12,v]};
+ }
+ const chords=[[21,16,4],[22,12,12],[22,19,7],[22,14,2],
+               [21,16,4],[22,12,12],[21,9,9],[22,11,11]];
+ const calls=[[23,28,26],[23,19,16],[19,23,26],[21,18,14],
+              [23,28,26],[23,24,19],[21,24,28],[23,27,30]];
+ chords.forEach(([pad,n,low],b)=>{
+  const hit=bar(b);
+  hit(0,1,pad,n,33);
+  if(n>=16)hit(10,1,pad,n,24);
+  for(const [k,r] of [0,6,10].entries()){
+   hit(r,3,b<4?10:17,calls[b][k],b<4?29:26);
+   hit(r+3,2,16,calls[b][k],13);
+  }
+  if(b<2)hit(0,0,14,0,12);
+  else if(b<4)for(const r of [0,8])hit(r,0,1,11,36);
+  else for(const r of [0,4,8,12]){
+   hit(r,0,1,12,46);
+   hit(r+2,1,20,low,24);
+   hit(r+2,2,3,14,18);
+  }
+  if(b===7){
+   for(const r of [8,10,12,13,14])hit(r,2,2,10+(r-8),18+3*(r-8));
+   hit(12,0,14,12,26);
+  }
+ });
+ p[0][0]=[14,0,15,138];
+ // Ny åttatakters melodi. Halvtakt med mjukt svar, sedan tillbaka till fjärdedelar.
+ const flight=[
+  [12,12,[28,26,24,19]],[14,2,[21,26,30,28]],
+  [16,4,[31,30,28,23]],[11,11,[26,23,18,21]],
+  [12,12,[28,31,33,31]],[19,7,[26,23,19,23]],
+  [14,2,[21,26,30,33]],[16,4,[31,28,26,23]]
+ ];
+ flight.forEach(([root,low,line],i)=>{
+  const hit=bar(i+16),minor=i===2||i===3||i===7;
+  hit(0,2,minor?21:22,root,32);
+  hit(9,2,minor?11:12,root,34);
+  for(const [k,r] of [0,3,7,12].entries()){
+   hit(r,3,i<4?10:18,line[k],k===0?32:26);
+   if(i<4)hit(r+2,1,16,line[k],13);
+  }
+  if(i<4){
+   hit(0,0,1,12,46);hit(8,0,6,11,37);
+   hit(0,1,20,low,29);hit(6,1,20,low,20);hit(10,1,20,low,25);
+  }else{
+   for(const r of [0,4,8,12]){
+    hit(r,0,1,12,50);hit(r+2,1,20,low,30);
+    hit(r+3,1,0,null,8);
+   }
+   for(const r of [6,14])hit(r,2,4,13,24);
+   hit(15,3,16,line[3],12);
+  }
+  if(i===7)hit(12,0,14,12,25);
+ });
+ // Kopiera endast mönsterdata från det godkända provet. Samma 22 instrument.
+ const bytes=encode(tranceBank(),p,[0,1,2,3,4,5,6,7]),ref=trance();
+ for(const [from,to] of [[0,2],[1,3],[2,6],[3,7]]){
+  const pos=1084+from*1024;
+  bytes.set(ref.slice(pos,pos+1024),1084+to*1024);
+ }
+ return bytes;
+}
+function listen(){
+ return renderSet([{id:'03.1',title:'Phase Circuit II',key:'E-moll',bpm:138,compose:half}],-16.75);
+}
+
+'use strict';
+const find=s=>document.querySelector(s);
+const original='<!doctype html>\n'+document.documentElement.outerHTML;
+const tracks=listen(),canvas=find('canvas'),pen=canvas.getContext('2d');
+const seek=find('#seek'),play=find('#play'),loopButton=find('#loop'),muteButton=find('#mute');
+const palette=['#80efda','#ffb36b'];
+let ctx,master,source,fade,animation,started=0,position=0,selected=0,looping=true,muted=false,serial=0;
+const clock=s=>'00:'+String(Math.floor(s)).padStart(2,'0');
+const cards=chapters.map(([name],i)=>{
+ const b=document.createElement('button');
+ b.style.setProperty('--tone',palette[0]);
+ const at=tracks[0].cues[i*768].sample/tracks[0].rate;
+ b.innerHTML='<em>'+(i+1)+'<small>'+clock(Math.round(at))+'</small></em>'+name;
+ b.onclick=()=>start(at);
+ find('#choices').append(b);
+ return b;
+});
+tracks.forEach(m=>{
+ const bins=240;
+ m.bars=Array.from({length:bins},(_,j)=>{
+  let sum=0;
+  const from=Math.floor(j*m.L.length/bins),to=Math.floor((j+1)*m.L.length/bins);
+  for(let k=from;k<to;k++)sum+=m.L[k]**2+m.R[k]**2;
+  return Math.min(75,Math.max(3,Math.sqrt(sum/(2*(to-from)))*310));
+ });
+});
+function time(){
+ if(!source)return position;
+ const s=Math.max(0,ctx.currentTime-started),d=tracks[selected].duration;
+ return looping?s%d:Math.min(d,s);
+}
+function display(){
+ cancelAnimationFrame(animation);
+ const m=tracks[selected],now=time(),ratio=now/m.duration;
+ mark(now);
+ find('output').textContent=clock(now)+' / '+clock(Math.round(m.duration));
+ seek.value=Math.round(ratio*1000);
+ seek.setAttribute('aria-valuetext',now.toFixed(1)+' s');
+ pen.clearRect(0,0,1440,160);
+ m.bars.forEach((v,i)=>{
+  pen.fillStyle=i/240<ratio?palette[selected]:'#7292ba';
+  pen.fillRect(6*i,80-v,4,v*2);
+ });
+ pen.fillStyle='#fff';pen.fillRect(Math.min(1436,1440*ratio),0,4,160);
+ play.textContent=source?'Ⅱ Paus':'▶ Spela';
+ if(source)animation=requestAnimationFrame(display);
+}
+function silence(){
+ if(!source)return;
+ const t=ctx.currentTime;
+ source.onended=null;
+ fade.gain.cancelScheduledValues(t);
+ fade.gain.setTargetAtTime(0,t,.003);
+ source.stop(t+.02);
+ source=null;
+}
+function stop(at=0){
+ serial++;silence();position=at;display();
+}
+async function start(at=0,sync=false){
+ const token=++serial;
+ find('[role=alert]').textContent='';
+ try{
+  if(!ctx){
+   ctx=new AudioContext();master=ctx.createGain();master.connect(ctx.destination);
+   master.gain.value=muted?0:.85;
+  }
+  await ctx.resume();
+  if(token!==serial)return;
+  const origin=sync&&source?started:null;
+  const m=tracks[selected];
+  if(!m.buffer){
+   m.buffer=ctx.createBuffer(2,m.L.length,m.rate);
+   m.buffer.copyToChannel(m.L,0);m.buffer.copyToChannel(m.R,1);
+  }
+  const t=ctx.currentTime+.006;
+  if(origin!==null)at=Math.max(0,t-origin)%m.duration;
+  silence();
+  source=ctx.createBufferSource();source.buffer=m.buffer;source.loop=looping;
+  fade=ctx.createGain();source.connect(fade);fade.connect(master);
+  fade.gain.setValueAtTime(0,t);fade.gain.linearRampToValueAtTime(1,t+.009);
+  if(at>=m.duration)at=0;
+  started=t-at;
+  source.onended=()=>{if(token===serial){source=null;position=0;display()}};
+  source.start(t,at);display();
+ }catch{
+  source=null;display();
+  find('[role=alert]').textContent='Det gick inte att starta ljudet. Ladda ner WAV för att lyssna.';
+ }
+}
+let active=-1;
+function mark(now){
+ const i=Math.min(3,Math.floor(now*4/tracks[0].duration));
+ if(i===active)return;
+ active=i;
+ cards.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+ find('#track').textContent='FÖRSTA HALVAN';
+ find('#detail').textContent=chapters[i].join(' · ');
+ find('#meta').textContent='E-moll / 138 BPM';
+}
+play.onclick=()=>source?stop(time()):start(position);
+find('#stop').onclick=()=>stop();
+seek.oninput=()=>{
+ const to=Number(seek.value)/1000*tracks[selected].duration;
+ if(source)start(to);else stop(to);
+};
+loopButton.onclick=()=>{
+ const at=time();looping=!looping;
+ loopButton.setAttribute('aria-pressed',String(looping));
+ if(source){source.loop=looping;started=ctx.currentTime-at}
+};
+muteButton.onclick=()=>{
+ muted=!muted;
+ muteButton.setAttribute('aria-pressed',String(muted));
+ muteButton.textContent=muted?'Ljud på':'Ljud av';
+ if(master)master.gain.setTargetAtTime(muted?0:.85,ctx.currentTime,.008);
+};
+document.addEventListener('keydown',e=>{
+ if(e.repeat||e.ctrlKey||e.metaKey||e.altKey)return;
+ const key=e.key.toLowerCase();
+ if(key==='m')muteButton.click();
+ if('1234'.includes(key)&&key.length===1)cards[Number(key)-1].click();
+});
+function saveAs(data,name,type){
+ const a=document.createElement('a');
+ a.download=name;a.href=URL.createObjectURL(new Blob([data],{type}));a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+}
+function download(ext){
+ const m=tracks[selected];
+ saveAs(ext==='wav'?wav(m):m.bytes,m.id+'-'+m.title.replaceAll(' ','-')+'.'+ext,'audio/'+ext);
+}
+find('#wave').onclick=()=>download('wav');
+find('#mod').onclick=()=>download('mod');
+find('#html').onclick=()=>saveAs(original,'SWERCER-03.1.html','text/html');
+display();
+</script>
+</body></html>
