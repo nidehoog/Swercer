@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="sv"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>SWERCER · Ice Relay</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#0a101a;color:#ecf4ff;font:16px system-ui}main{width:min(92%,780px);margin:5vh auto}header,small,output{font:bold 13px monospace;letter-spacing:.08em;color:#79e7cc}header{font-size:19px;letter-spacing:.18em}header span{float:right;font-size:12px;color:#b1bfdb}section{margin:24px 0 32px;padding:clamp(16px,4vw,36px);background:linear-gradient(125deg,#182b41,#161c35);border:1px solid #344260;border-radius:16px}h1{font-size:clamp(44px,8vw,72px);letter-spacing:-.05em;margin:4px 0;line-height:1.1}h2{font-size:22px;margin:0}p,button span{color:#b6c7df;font:15px/1.45 system-ui;margin:6px 0}canvas{width:100%;height:78px;margin:22px 0}.row,footer,#choices{display:flex;align-items:center;gap:10px;flex-wrap:wrap}output{margin-left:auto;letter-spacing:0}button{background:#141f31;color:inherit;font:600 16px system-ui;border:1px solid #354560;border-radius:9px;padding:12px;cursor:pointer}button:hover,button:focus-visible{border-color:white}#play{background:#82efcc;color:#09241e;min-width:106px}#choices{margin:20px 0}#choices button{text-align:left;flex:1 1 175px;font-size:20px;padding:17px}small{display:block;margin-bottom:8px}button span{display:block;font-size:14px}button[aria-pressed=true]{border-color:#82efcc;background:#123333;color:#82efcc}footer button{font:14px monospace;color:#c2d5ee;padding:10px;background:transparent}@media(max-width:480px){main{margin:20px auto}canvas{height:48px;margin:14px 0}section{margin:16px 0}#choices button{flex-basis:100%;padding:10px}#choices small{display:inline;margin-right:10px}output{font-size:11px}button{font-size:14px;padding:9px}#play{min-width:80px}}
+</style>
+<main>
+<header>SWERCER <span>01 / LJUDPROV</span></header>
+<section>
+<small>ORIGINAL MOD &nbsp; / &nbsp; 04 KANALER</small>
+<h1>Ice Relay</h1>
+<p>D-moll &nbsp; · &nbsp; 120 BPM &nbsp; · &nbsp; 16 sekunder</p>
+<canvas width="1200" height="128" aria-label="Vågform"></canvas>
+<div class="row"><button id="play">▶ Spela</button><button id="mute">Ljud av</button><output>00:00 / 00:16</output></div>
+</section>
+<h2>Jämför ljudprofiler</h2>
+<p>Byt medan musiken spelar. Samma passage loopar med matchad nivå.</p>
+<div id="choices">
+<button aria-pressed="false"><small>01</small>Paula<span>Hård stereo och råa samplingssteg</span></button>
+<button aria-pressed="true"><small>02</small>Balanced<span>Mjukare stereo och dämpad diskant</span></button>
+<button aria-pressed="false"><small>03</small>Enhanced<span>Tätare stereo och jämnare sampling</span></button>
+</div>
+<footer><button id="wave">↓ Balanced.wav</button><button id="mod">↓ Ice-Relay.mod</button><button id="html">↓ Spelare offline</button></footer>
+</main>
+<script>const periods=[856,808,762,720,678,640,604,570,538,508,480,453,428,404,381,360,339,320,302,285,269,254,240,226,214,202,190,180,170,160,151,143,135,127,120,113];
+function encode(bank,patterns,order){
+ const data=new Uint8Array(1084+1024*patterns.length+bank.reduce((n,s)=>n+s.pcm.length,0));
+ const word=(i,v)=>{data[i]=v>>8;data[i+1]=v};
+ const label=(i,s)=>data.set(new TextEncoder().encode(s),i);
+ label(0,'SWERCER / ICE RELAY');label(1080,'M.K.');
+ data[950]=order.length;data[951]=127;data.set(order,952);
+ let pos=1084+1024*patterns.length;
+ for(let j=0;j<31;j++){
+  const h=20+j*30,s=bank[j]; word(h+28,1);
+  if(!s)continue;
+  const {pcm,start=0,len=2,vol,tune=0}=s;
+  if(pcm.length%2||pcm.length>131070||start%2||len%2||start+len>pcm.length||vol>64||vol<0||tune>7||tune< -8)throw Error('Sample header');
+  label(h,s.name.slice(0,22));word(h+22,pcm.length/2);data[h+24]=tune&15;data[h+25]=vol;
+  word(h+26,start/2);word(h+28,len/2);data.set(pcm,pos);pos+=pcm.length;
+ }
+ patterns.forEach((p,k)=>p.forEach(([s,n,e=0,x=0],i)=>{
+  const v=periods[n]||0;
+  data.set([(s&16)|(v>>8),v,(s<<4)|e,x],1084+1024*k+4*i);
+ }));
+ return data;
+}
+function decode(d){
+ const word=i=>d[i]*256+d[i+1];
+ if(String.fromCharCode(...d.slice(1080,1084))!=='M.K.'||!d[950]||d[950]>128)throw Error('MOD header');
+ const order=d.slice(952,952+d[950]),bank=[null];
+ let pos=1084+1024*(1+Math.max(...order));
+ for(let i=20;i<950;i+=30){
+  const n=2*word(i+22),start=2*word(i+26),len=2*word(i+28),vol=d[i+25],tune=(d[i+24]^8)-8;
+  if(pos+n>d.length||vol>64||(len>2&&start+len>n))throw Error('Invalid sample');
+  bank.push({pcm:new Int8Array(d.slice(pos,pos+n).buffer),start,len,vol,tune});pos+=n;
+ }
+ return {bank,order,cell(k,row,c){
+  const i=1084+1024*k+row*16+c*4;
+  return [(d[i]&240)|(d[i+2]>>4),word(i)&4095,d[i+2]&15,d[i+3]];
+ }};
+}
+function timeline(mod,rate){
+ let speed=6,bpm=125,time=0;
+ const cues=[];
+ mod.order.forEach((pattern,order)=>{
+  for(let row=0;row<64;row++){
+   const cells=[0,1,2,3].map(c=>mod.cell(pattern,row,c));
+   for(const [,,e,x] of cells)if(e===15&&x){if(x<32)speed=x;else bpm=x}
+   for(let tick=0;tick<speed;tick++){
+    cues.push({order,pattern,row,tick,speed,bpm,sample:Math.round(time),cells});
+    time+=rate*2.5/bpm;
+   }
+  }
+ });
+ return {cues,length:Math.round(time)};
+}
+function voice(){
+ return {p:0,vol:0,pos:0,phase:0,slide:0,depth:0,vib:0,offset:0,active:false};
+}
+function step(v,bank,[s,p,e,x],t){
+ const hi=x>>4,lo=x&15,ext=e===14?hi:-1;
+ v.trigger=false;
+ if(t===(ext===13?lo:0)){
+  if(s){v.inst=bank[s];v.vol=v.inst.vol}
+  if(e===9&&x)v.offset=x*256;
+  if(p&&e===3)v.goal=p;
+  else if(p&&v.inst){
+   v.s=v.inst;v.active=v.trigger=true;v.p=p;v.phase=0;v.pos=e===9?v.offset:0;
+  }
+  if(e===12)v.vol=Math.min(x,64);
+  if(e===3&&x)v.slide=x;
+  if(e===4){if(hi)v.vib=hi;if(lo)v.depth=lo}
+ }
+ if(ext===12&&t===lo)v.vol=0;
+ if(ext===9&&lo&&t&&t%lo===0&&v.s){v.active=v.trigger=true;v.pos=0}
+ if(t){
+  if(e===1)v.p=Math.max(113,v.p-x);
+  if(e===2)v.p=Math.min(856,v.p+x);
+  if(e===3&&v.goal)v.p+=Math.sign(v.goal-v.p)*Math.min(v.slide,Math.abs(v.goal-v.p));
+  if(e===10)v.vol=Math.max(0,Math.min(64,v.vol+(hi||-lo)));
+ }
+ let pitch=v.p;
+ if(e===0&&x)pitch/=2**([0,hi,lo][t%3]/12);
+ if(e===4&&t){pitch+=Math.sin(v.phase*Math.PI/32)*v.depth*2;v.phase=(v.phase+v.vib)%64}
+ v.hz=v.active?3546894.6*2**(v.s.tune/96)/pitch:0;
+}
+
+
+function mix(bytes,profile=1,rate=44100){
+ const mod=decode(bytes),{length,cues}=timeline(mod,rate);
+ const vs=Array.from({length:4},()=>voice()),L=new Float32Array(length),R=new Float32Array(length);
+ const cross=[0,.27,.39][profile],alpha=[1,1-Math.exp(-2*Math.PI*6200/rate),.88][profile];
+ for(let k=0;k<cues.length;k++){
+  const q=cues[k],end=cues[k+1]?.sample??length;
+  q.notes=[];
+  for(let c=0;c<4;c++){
+   const v=vs[c];step(v,mod.bank,q.cells[c],q.tick);
+   if(v.trigger)q.notes.push(c);
+   if(!v.active)continue;
+   const {pcm,start,len}=v.s,stop=len>2?start+len:pcm.length;
+   const a=c===0||c===3?L:R,b=a===L?R:L,dx=v.hz/rate;
+   for(let i=q.sample;i<end;i++){
+    if(v.pos>=stop){
+     if(len<=2){v.active=false;break}
+     v.pos=start+(v.pos-start)%len;
+    }
+    const j=Math.floor(v.pos),f=v.pos-j;
+    let y=pcm[j];
+    if(profile===2)y+=f*((j+1<stop?pcm[j+1]:len>2?pcm[start]:0)-y);
+    y*=v.vol/8192;a[i]+=y;b[i]+=y*cross;v.pos+=dx;
+   }
+  }
+ }
+ let peak=0,power=0;
+ for(const ch of [L,R]){
+  let z=0;
+  for(let i=0;i<length;i++){
+   z+=alpha*(ch[i]-z);
+   const v=ch[i]=z*Math.min(1,i/96,(length-1-i)/120);
+   peak=Math.max(peak,Math.abs(v));power+=v*v;
+  }
+ }
+ return {L,R,cues,rate,peak,rms:Math.sqrt(power/(2*length))};
+}
+function profiles(bytes){
+ const all=[0,1,2].map(n=>mix(bytes,n));
+ const target=Math.min(.145,...all.map(m=>.88*m.rms/m.peak));
+ for(const m of all){
+  const gain=target/m.rms;
+  for(const a of [m.L,m.R])for(let i=0;i<a.length;i++)a[i]*=gain;
+  m.peak*=gain;m.rms=target;
+ }
+ return all;
+}
+function wav({L,R,rate}){
+ const a=new Uint8Array(44+4*L.length),d=new DataView(a.buffer);
+ const str=(i,s)=>a.set(new TextEncoder().encode(s),i),u=(i,n)=>d.setUint32(i,n,true);
+ str(0,'RIFF');u(4,a.length-8);str(8,'WAVEfmt ');u(16,16);u(20,131073);u(24,rate);
+ u(28,rate*4);u(32,1048580);str(36,'data');u(40,a.length-44);
+ for(let i=0;i<L.length;i++){
+  d.setInt16(44+4*i,Math.round(L[i]*32767),true);
+  d.setInt16(46+4*i,Math.round(R[i]*32767),true);
+ }
+ return a;
+}
+
+
+function instruments(){
+ const bank=[],rate=3546894.6/428,S=Math.sin,E=Math.exp,T=Math.PI*2;
+ let seed=8127,prev=0;
+ function noise(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;const n=seed/2147483648-1,y=n-prev*.74;prev=n;return y}
+ function add(name,vol,n,fn,len=2){
+  const a=Array.from({length:n},(_,i)=>fn(i/rate,T*i/32,i)*(len===2?Math.min(1,i/9,(n-1-i)/120):Math.min(1,i/24)));
+  const dc=a.reduce((s,x)=>s+x,0)/n,peak=Math.max(...a.map(x=>Math.abs(x-dc)));
+  bank.push({name,vol,pcm:Int8Array.from(a,x=>Math.round(123*(x-dc)/peak)),len,start:len>2?n-len:0});
+ }
+ add('Frost kick',58,3600,t=>S(T*(51*t+3.4*(1-E(-47*t))))*E(-10*t)+noise()*.35*E(-350*t));
+ add('Glacier snare',52,3000,t=>noise()*.8*E(-15*t)+S(T*(178*t+.7*(1-E(-55*t))))*E(-24*t));
+ for(const [name,n] of [['Tick',540],['Open',2240],['Crash',10800]])add(name,n===540?19:25,n,(t,x)=>E(-4*t*rate/n)*(noise()+.35*S(11.3*x)*S(3.2*x)));
+ add('Clap',40,2600,t=>noise()*(t<.04?.9*E(-160*(t%.013)):.7*E(-19*(t-.04))));
+ for(const acid of [0,1])add(acid?'Wire acid':'Sub rotor',acid?21:23,3072,(t,x,i)=>{
+  x/=4;let y=S(x)+.42*S(2*x);
+  for(let k=3;k<19;k++)y+=S(k*x)*(1/k+(acid?.26:.1)*E(-((k-3-10*E(-24*t))**2)/4))*(.2+.8*E(-17*t));
+  return Math.tanh(1.45*y);
+ },128);
+ add('Ice lead',25,6144,(t,x)=>Math.tanh(S(x)+.38*S(2*x)+.42*S(3*x)+.18*S(5*x)+.26*S(6*x)*E(-20*t))*(.6+.4*E(-10*t)),32);
+ add('Bell keys',30,9600,(t,x)=>(S(x+.95*S(2.01*x)*E(-10*t))+.22*S(3.99*x)*E(-9*t))*E(-4*t));
+ for(const third of [3,4])add(third===3?'Minor mist':'Major mist',46,14592,(t,x)=>{
+  let y=0;
+  for(const k of [0,third,7]){
+   const z=x*2**(k/12);
+   y+=S(z)+.7*S(z*1.006)+.28*S(z*2)+.18*S(z*3);
+  }
+  return y*(1-E(-48*t))*E(-1.6*t);
+ });
+ add('Orchestra hit',43,7200,(t,x)=>(S(x)+S(1.5*x)+S(2.01*x)+S(3*x)+noise()*.16)*E(-6*t));
+ add('Reverse',32,4096,(t,x,i)=>noise()*(i/4096)**3+.25*S(x)*(i/4096)**2);
+ add('Sweep',25,7000,t=>S(T*(90*t+1140*t*t))*S(t*3.71));
+ return bank;
+}
+function song(){
+ const patterns=[[],[]];
+ // Dm · Bb · F · C | Dm · Bb · Gm · A
+ const roots=[14,10,17,12,14,10,19,21];
+ const riffs=[
+ [[0,21],[3,24],[6,26],[10,29],[12,28],[14,26]],
+ [[0,22],[6,17],[8,21],[11,22],[14,24]],
+ [[0,21],[3,24],[6,29],[10,33],[14,31]],
+ [[0,28],[4,24],[7,19],[10,24],[12,28],[14,24]],
+ [[0,21],[3,24],[6,26],[9,29],[12,33],[14,31]],
+ [[0,29],[4,26],[6,22],[10,26],[12,29],[15,26]],
+ [[0,22],[3,26],[6,31],[10,29],[12,26],[14,22]],
+ [[0,21],[3,25],[6,28],[10,25],[12,21],[14,25]]];
+ roots.forEach((root,b)=>{
+  const put=(r,c,...cell)=>patterns[b>>2][(b%4*16+r)*4+c]=cell;
+  const bass=root>16?root-12:root;
+  for(const r of [0,2,4,6,8,10,12,14]){
+   const drum=r%8===4?2:r%8===0?1:r===6?4:3;
+   put(r,0,drum,12,0,0);
+  }
+  if(b===0)put(0,0,1,12,15,120);
+  if(b%2===0)put(11,0,1,12,12,40);
+  if(b===3||b===7){put(14,0,2,14,12,36);put(15,0,2,16,12,42)}
+  for(const [r,offset] of [[0,0],[3,12],[6,0],[8,0],[10,7],[14,12]]){
+   put(r,1,b>=4&&r===14?8:7,bass+offset,10,r===3||r===14?4:2);
+  }
+  for(const [r,n] of riffs[b]){
+   put(r,2,b===1||b===3?10:9,n,10,3);
+   if(riffs[b].every(([j])=>j!==r+1)&&r<15)put(r+1,2,0,null,4,0x42);
+  }
+  const chord=[0,4,6].includes(b)?11:12;
+  put(0,3,chord,root);
+  put(6,3,chord,root,12,39);
+  put(10,3,chord,root,12,42);
+  if(b===3)put(12,3,14,12);
+  if(b===7)put(12,3,5,12);
+ });
+ return encode(instruments(),patterns,[0,1]);
+}
+
+
+const find=s=>document.querySelector(s),buttons=[...document.querySelectorAll('#choices button')];
+const original='<!doctype html>\n'+document.documentElement.outerHTML;
+const bytes=song(),tracks=profiles(bytes),names=['Paula','Balanced','Enhanced'];
+const canvas=find('canvas'),pen=canvas.getContext('2d'),bars=[];
+for(let i=0;i<200;i++){
+ let h=0;
+ for(let j=i*3528;j<(i+1)*3528;j++)h=Math.max(h,Math.abs(tracks[1].L[j]),Math.abs(tracks[1].R[j]));
+ bars.push(h*95);
+}
+let ctx,master,start,selected=1,muted=false,gains=[],running=false;
+function draw(){
+ const time=ctx?Math.max(0,ctx.currentTime-start)%16:0;
+ find('output').textContent='00:'+String(Math.floor(time)).padStart(2,'0')+' / 00:16';
+ pen.clearRect(0,0,1200,128);
+ bars.forEach((h,i)=>{pen.fillStyle=i<time*12.5?'#84fbd1':'#7091bf';pen.fillRect(i*6,64-h,4,h*2)});
+ if(running)requestAnimationFrame(draw);
+}
+draw();
+function setup(){
+ ctx=new AudioContext();master=ctx.createGain();master.connect(ctx.destination);
+ master.gain.value=muted?0:.8;
+ const sources=tracks.map(({L,R,rate},i)=>{
+  const b=ctx.createBuffer(2,L.length,rate);b.copyToChannel(L,0);b.copyToChannel(R,1);
+  const src=ctx.createBufferSource(),g=ctx.createGain();g.gain.value=+(i===selected);
+  src.buffer=b;src.loop=true;src.connect(g);g.connect(master);gains.push(g);return src;
+ });
+ start=ctx.currentTime+.05;sources.forEach(s=>s.start(start));
+}
+find('#play').onclick=async function(){
+ this.disabled=true;
+ try{
+  if(!ctx)setup();
+  if(running&&ctx.state==='running'){await ctx.suspend();running=false}
+  else {await ctx.resume();if(!running){running=true;draw()}}
+  this.textContent=running?'Ⅱ Pausa':'▶ Spela';
+ }catch{find('output').textContent='Ljudfel · prova WAV'}
+ finally{this.disabled=false}
+};
+buttons.forEach((el,i)=>el.onclick=()=>{
+ selected=i;
+ buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+ gains.forEach((g,j)=>g.gain.setTargetAtTime(+(i===j),ctx.currentTime,.008));
+ find('#wave').textContent='↓ '+names[i]+'.wav';
+});
+find('#mute').onclick=function(){
+ muted=!muted;this.textContent=muted?'Ljud på':'Ljud av';
+ if(master)master.gain.setTargetAtTime(muted?0:.8,ctx.currentTime,.008);
+};
+document.addEventListener('keydown',e=>{if(e.key.toLowerCase()==='m'&&!e.repeat&&!e.ctrlKey&&!e.metaKey)find('#mute').click()});
+function saveAs(data,name,type){
+ const a=document.createElement('a');a.download=name;a.href=URL.createObjectURL(new Blob([data],{type}));a.click();
+ setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+}
+find('#wave').onclick=()=>saveAs(wav(tracks[selected]),names[selected]+'.wav','audio/wav');
+find('#mod').onclick=()=>saveAs(bytes,'Ice-Relay.mod','audio/mod');
+find('#html').onclick=()=>saveAs(original,'Ice-Relay.html','text/html');
+</script>
+</html>
