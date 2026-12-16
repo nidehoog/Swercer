@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
-<title>SWERCER · Vector 05.3b</title>
+<title>SWERCER · Valley 06.1</title>
 <style>body{margin:0;background:#000;display:grid;place-items:center;height:100dvh;overflow:hidden}canvas{width:min(100vw,133.333333dvh);aspect-ratio:4/3;height:auto;image-rendering:pixelated;touch-action:manipulation}</style></head>
 <body><canvas width="320" height="256" aria-label="SWERCER"></canvas><script>const periods=[856,808,762,720,678,640,604,570,538,508,480,453,428,404,381,360,339,320,302,285,269,254,240,226,214,202,190,180,170,160,151,143,135,127,120,113];
 function encode(bank,patterns,order){
@@ -635,324 +635,108 @@ function lettering(s,text,y,k,ink,lean=0){
 }
 
 
-// Kameran ser mot +Z. Halvplan i kamerakoordinater före perspektivdivision.
-class VectorView{
- constructor(screen,f=205,near=.35){
-  this.screen=screen;this.depth=new Float32Array(W*H);
-  this.fx=f;this.fy=f*16/15;
-  this.planes=[[0,0,1,-near],[f,0,160,0],[-f,0,160,0],[0,this.fy,128,0],[0,-this.fy,128,0]];
-  this.a=new Float64Array(30);this.b=new Float64Array(30);
-  this.view=new Float64Array(3);this.lamp(0,0);
- }
- lamp(angle,pulse){
-  this.lx=.74*Math.sin(angle);this.ly=-.57+.15*Math.cos(angle);
-  this.lz=-Math.sqrt(1-this.lx*this.lx-this.ly*this.ly);
-  this.half=1/Math.sqrt(2-2*this.lz);this.glint=3+pulse;
- }
- clear(){this.depth.fill(0)}
- draw(mesh,rx,ry,rz,x,y,z,mode=0){
-  const sx=Math.sin(rx),cx=Math.cos(rx),sy=Math.sin(ry),cy=Math.cos(ry),sz=Math.sin(rz),cz=Math.cos(rz);
-  const p=mesh.points,v=mesh.camera;
-  for(let i=0;i<p.length;i+=3){
-   const u=p[i+1]*cx-p[i+2]*sx,w=p[i+1]*sx+p[i+2]*cx,h=p[i]*cy+w*sy;
-   v[i]=h*cz-u*sz+x-this.view[0];v[i+1]=h*sz+u*cz+y-this.view[1];v[i+2]=w*cy-p[i]*sy+z-this.view[2];
-  }
-  for(const face of mesh.faces){
-   const i=face[0]*3,j=face[1]*3,k=face[2]*3;
-   const a=v[j]-v[i],b=v[j+1]-v[i+1],c=v[j+2]-v[i+2],d=v[k]-v[i],e=v[k+1]-v[i+1],f=v[k+2]-v[i+2];
-   const nx=b*f-c*e,ny=c*d-a*f,nz=a*e-b*d;
-   if(nx*v[i]+ny*v[i+1]+nz*v[i+2]>=0)continue;
-   const inv=1/Math.sqrt(nx*nx+ny*ny+nz*nz);
-   const key=(nx*this.lx+ny*this.ly+nz*this.lz)*inv;
-   const spec=Math.max(0,(key-nz*inv)*this.half)**18;
-   const rim=(1-Math.min(1,Math.abs(nz*inv)))**3;
-   const fill=Math.max(0,(.58*nx+.78*ny-.2*nz)*inv);
-   const ink=face[3]+Math.min(7,Math.floor(1.1+4*Math.max(0,key)+2*fill+2.6*rim+this.glint*spec));
-   this.triangle(v,i,j,k,ink,mode);
+const ridgeTau=2*Math.PI;
+const trail=z=>512+39*Math.sin(z*ridgeTau/512)+14*Math.cos(z*ridgeTau/256);
+function field(x,z){
+ let h=Math.imul(x,374761393)+Math.imul(z,668265263);
+ h=Math.imul(h^(h>>>13),1274126177);
+ return ((h^(h>>>16))>>>0)/4294967296;
+}
+function hills(x,z,n){
+ const a=x/n|0,b=z/n|0,d=(b+1)%(1024/n);
+ let u=x/n-a,v=z/n-b;
+ u*=u*(3-2*u);v*=v*(3-2*v);
+ return (field(a,b)*(1-u)+field(a+1,b)*u)*(1-v)+(field(a,d)*(1-u)+field(a+1,d)*u)*v;
+}
+function camera(f){
+ const z=f*1024,a=f*ridgeTau,x=trail(z),yaw=Math.atan((trail(z+56)-x)/56);
+ return {x,z,y:14+22*(1-Math.cos(a))*.5+3*Math.sin(3*a),yaw,
+  roll:.067*Math.sin(2*a)+.035*Math.cos(4*a),horizon:117+20*Math.cos(a)+7*Math.sin(3*a)};
+}
+function valley(s){
+ const center=Float32Array.from({length:1025},(_,z)=>trail(z));
+ const height=new Float32Array(1024*1024),ink=new Uint8Array(height.length);
+ const depth=new Float32Array(320*256),edge=new Int16Array(320);
+ const palette='000 102 324 537 758 97a b9a eba 122 143 254 475 695 9b5 cd7 fea 222 543 864 b85 eba fdc ffe ffd 224 436 657 976 b98 dba fdd fff'.split(' ');
+ palette.forEach((v,i)=>s.pal[i]=color(...v.split('').map(n=>parseInt(n,16)*17)));
+ for(let z=0;z<1024;z++){
+  const path=trail(z);
+  for(let x=0;x<1024;x++){
+   const r=Math.abs(x-path),i=z*1024+x;
+   const noise=hills(x,z,128)*.42+hills(x,z,64)*.29+hills(x,z,32)*.17+hills(x,z,16)*.08+hills(x,z,8)*.04;
+   const slope=Math.min(1,Math.max(0,(r-10)/125));
+   height[i]=Math.max(0,r-4)*.025+Math.min(1,r/12)*noise*4+slope*(12+noise*noise*144);
   }
  }
- triangle(v,i,j,k,ink,mode=0){
-  let a=this.a,b=this.b,n=3;
-  for(let l=0;l<3;l++){a[l]=v[i+l];a[3+l]=v[j+l];a[6+l]=v[k+l]}
-  for(const plane of this.planes){
-   let count=0,u=(n-1)*3;
-   let du=a[u]*plane[0]+a[u+1]*plane[1]+a[u+2]*plane[2]+plane[3];
-   for(let l=0;l<3*n;l+=3){
-    const dl=a[l]*plane[0]+a[l+1]*plane[1]+a[l+2]*plane[2]+plane[3];
-    if((dl>=0)!==(du>=0)){
-     const t=du/(du-dl);
-     for(let q=0;q<3;q++)b[count++]=a[u+q]+t*(a[l+q]-a[u+q]);
-    }
-    if(dl>=0){b[count++]=a[l];b[count++]=a[l+1];b[count++]=a[l+2]}
-    u=l;du=dl;
+ for(let z=0;z<1024;z++)for(let x=1;x<1023;x++){
+  const i=z*1024+x,h=height[i],r=Math.abs(x-trail(z));
+  const l=(height[i-1]-height[i+1])*.86+(height[(i+1024)&1048575]-height[(i-1024)&1048575])*.48;
+  const shade=Math.max(0,Math.min(6,Math.floor(3.2+l*1.6+field(x,z)*.8)));
+  ink[i]=r<3.6?(r>2.7?17:r<.6&&z%10<5?22:18):h>64+field(x,z)*3?28+(shade>>1):h>30?24+shade:8+shade;
+ }
+ function paint(f){
+  const c=camera(f),sn=Math.sin(c.yaw),cs=Math.cos(c.yaw),sun=185-175*c.yaw;
+  s.p.fill(0);depth.fill(0);edge.fill(256);
+  for(let y=0;y<256;y++){
+   const a=Math.max(0,Math.min(1,(y+18)/(c.horizon+12)));
+   s.copper[y]=color(51+204*a,34+153*a*a,119+17*a);
+   const v=y-c.horizon+69;
+   if(Math.abs(v)<29&&(v<4||y%5>0)){
+    const w=Math.sqrt(841-v*v)*.94;
+    s.span(y,sun-w,sun+w,v<-4?23:21);
    }
-   if(count<9)return;
-   n=count/3;const tmp=a;a=b;b=tmp;
   }
-  for(let l=0;l<3*n;l+=3){
-   const inv=1/a[l+2];a[l]=160+a[l]*this.fx*inv;a[l+1]=128+a[l+1]*this.fy*inv;a[l+2]=inv;
+  for(let x=0;x<320;x++){
+   const t=x+190*c.yaw;
+   const y=c.horizon-29+12*Math.sin(t*.04)+7*Math.sin(t*.09)+3*Math.sin(t*.24)+c.roll*(x-160);
+   for(let j=Math.floor(y);j<200;j++)s.p[j*320+x]=6;
   }
-  for(let l=3;l<3*n-3;l+=3)this.fill(a,l,ink,mode);
- }
- fill(p,l,ink,mode){
-  const ax=p[0],ay=p[1],bx=p[l],by=p[l+1],cx=p[l+3],cy=p[l+4];
-  const dx=bx-ax,dy=by-ay,ex=cx-ax,ey=cy-ay,area=dx*ey-dy*ex;
-  if(!(area< -1e-8))return;
-  const wu=mode===1?Math.sqrt(ex*ex+ey*ey)*.52/-area:0;
-  const wv=mode===1?Math.sqrt(dx*dx+dy*dy)*.52/-area:0;
-  const ww=mode===1?Math.hypot(cx-bx,cy-by)*.52/-area:0;
-  const x0=Math.max(0,Math.floor(Math.min(ax,bx,cx))),x1=Math.min(W-1,Math.floor(Math.max(ax,bx,cx)));
-  const y0=Math.max(0,Math.floor(Math.min(ay,by,cy))),y1=Math.min(H-1,Math.floor(Math.max(ay,by,cy)));
-  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
-   const h=x+.5-ax,g=y+.5-ay;
-   const u=(h*ey-g*ex)/area,v=(g*dx-h*dy)/area,w=1-u-v;
-   if(Math.min(u,v,w)<-1e-8)continue;
-   const iz=w*p[2]+u*p[l+2]+v*p[l+5],index=y*W+x;
-   if(iz<=this.depth[index])continue;
-   this.depth[index]=iz;
-   this.screen.p[index]=mode===1?(u<wu||v<wv||w<ww?Math.max(ink,10):1):mode===2?8+Math.max(0,Math.min(7,Math.floor((iz-.125)*43))):ink;
-  }
- }
-}
-
-// Analysera två takter åt gången. Upprepade toner och trumslag räknas separat.
-function arrange(map){
- const notes=new Int16Array(4),blocks=[];
- for(let i=0;i<map.ticks.length;i+=192){
-  let turns=0,kicks=0;
-  for(let j=i;j<i+192;j++)for(const e of map.ticks[j].events){
-   if(e.instrument===1)kicks++;
-   if(e.instrument<7||e.instrument===14||e.instrument===15)continue;
-   if(notes[e.channel]!==e.period)turns++;
-   notes[e.channel]=e.period;
-  }
-  blocks.push({turns,kicks});
- }
- const plan=[];
- let phase=0;
- for(let i=0;i<blocks.length;){
-  const pair=blocks.slice(i,i+2),quiet=pair.every(b=>b.kicks<=4);
-  const extended=quiet&&i%4===0&&blocks.slice(i,i+4).every(b=>b.kicks<=4);
-  const bars=extended?8:quiet?4:blocks[i].turns>=18||i%2===1?2:4;
-  const slice=blocks.slice(i,i+bars/2);
-  const density=slice.reduce((n,b)=>n+b.turns,0)/bars;
-  const start=map.ticks[i*192].sample,end=map.ticks[(i+bars/2)*192]?.sample??map.loopSamples;
-  const rate=quiet?.25:.76+.075*density;
-  const previous=plan.at(-1);
-  let mode=quiet?0:previous?.mode===0?1:previous?.mode===1?2:0;
-  if(i===14)mode=2;
-  if(i===16)mode=0;
-  if(i===30)mode=2;
-  if(mode===previous?.mode)mode=2;
-  plan.push({start,end,bars,bar:i*2+1,quiet,density,phase,rate,mode});
-  phase+=rate*(end-start)/map.rate;
-  i+=bars/2;
- }
- return plan;
-}
-
-
-
-function geometry(points,faces){return {points,faces,camera:new Float64Array(points.length)}}
-// Ringar med fasade kanter och återkommande mässingsbeslag.
-function bearing(r,w,m,n){
- const p=[],f=[];
- for(let i=0;i<n;i++){
-  const t=2*Math.PI*i/n,notch=i%6===0||i%6===1?.06:0;
-  for(const [a,z] of [[r-w,-.05],[r-w+.045,-.11],[r-.055,-.11],[r+notch,0],[r-.055,.11],[r-w+.045,.11],[r-w,.05]])
-   p.push(a*Math.cos(t),a*Math.sin(t),z);
-  for(let j=0;j<7;j++){
-   const a=i*7+j,b=((i+1)%n)*7+j,c=((i+1)%n)*7+(j+1)%7,d=i*7+(j+1)%7;
-   const ink=i%6===0?24:m;
-   f.push([a,b,c,ink],[a,c,d,ink]);
-  }
- }
- return geometry(p,f);
-}
-// Fasetterad glidare med vikta vingar och en separat huva.
-function glider(){
- const p=[],f=[];
- function panel(a,b,c,m){
-  const i=p.length/3;p.push(...a,...b,...c);
-  f.push([i,i+1,i+2,m],[i,i+2,i+1,m]);
- }
- for(const sign of [-1,1]){
-  const pt=(x,y,z)=>[x*sign,y,z];
-  const nose=pt(0,.01,-1.86),ridge=pt(.32,-.22,.15),aft=pt(.34,0,1.14);
-  const shoulder=pt(.94,-.11,.22),tip=pt(2.42,-.42,1.38),edge=pt(1.5,.04,.99);
-  const belly=pt(0,.25,.35),tail=pt(0,0,1.54);
-  panel(nose,ridge,shoulder,8);panel(nose,shoulder,belly,8);
-  panel(shoulder,tip,edge,8);panel(shoulder,edge,aft,16);
-  panel(shoulder,ridge,aft,8);panel(ridge,aft,tail,16);
-  panel(nose,ridge,pt(0,-.32,-.08),8);
-  panel(ridge,pt(0,-.32,-.08),tail,8);
-  panel(belly,shoulder,aft,8);panel(belly,aft,tail,16);
-  panel(tip,edge,pt(2.16,-.28,1.54),24);
-  panel(shoulder,pt(1.87,-.33,1.08),pt(1.02,-.08,.46),24);
-  const fin=pt(.53,-.82,1.18);
-  panel(ridge,fin,aft,16);panel(fin,aft,pt(.4,0,1.35),24);
-  const glass=pt(.215,-.285,-.13),top=pt(0,-.51,-.14),front=pt(0,-.16,-1.12);
-  panel(front,glass,top,24);panel(glass,top,pt(0,-.2,.56),24);
-  panel(front,glass,nose,16);
- }
- return geometry(p,f);
-}
-// Rör längs en sluten treklöverkurva. Lokal bas från tangent och radiell riktning.
-function trefoil(){
- const p=[],f=[],n=96,sides=7;
- for(let i=0;i<n;i++){
-  const t=i*Math.PI*2/n,c=Math.cos(2*t),s=Math.sin(2*t),r=1.12+.48*Math.cos(3*t);
-  const dr=-1.44*Math.sin(3*t),dz=1.86*Math.cos(3*t),dx=dr*c-2*r*s,dy=dr*s+2*r*c;
-  const h=Math.hypot(dx,dy),l=Math.hypot(h,dz);
-  for(let j=0;j<sides;j++){
-   const a=j*2*Math.PI/sides,u=.245*Math.cos(a),v=.245*Math.sin(a);
-   p.push(r*c+u*dy/h+v*dz*dx/(h*l),r*s-u*dx/h+v*dz*dy/(h*l),.62*Math.sin(3*t)-v*h/l);
-   const k=i*sides+j,b=((i+1)%n)*sides+j,d=i*sides+(j+1)%sides,e=((i+1)%n)*sides+(j+1)%sides;
-   const ink=i%32<2?24:i<32?8:i<64?16:8;
-   f.push([k,d,e,ink],[k,e,b,ink]);
-  }
- }
- return geometry(p,f);
-}
-const shell=bearing(1.91,.28,8,36),rotor=bearing(1.45,.24,16,30),hub=bearing(.94,.24,24,24);
-const craft=glider(),knot=trefoil();
-let view;
-function init(s){
- view=new VectorView(s);
- const inks='000 102 214 326 438 74a d6b fba 124 146 168 19b 3cd 7ef bff fff 314 624 935 c37 f59 f9b fcd fff 420 830 c50 f80 fb2 fd6 ffa fff'.split(' ');
- inks.forEach((v,i)=>s.pal[i]=color(...v.split('').map(n=>parseInt(n,16)*17)));
-}
-function render(s,t,q,mode,pulse,cue){
- const local=t-cue.start/44100,phase=cue.phase+local*cue.rate;
- const slow=cue.quiet,fly=slow&&cue.bar!==41;
- const z=5.04+.36*Math.cos(phase*.75)-pulse*.09;
- s.p.fill(0);view.clear();
- for(let y=0;y<256;y++){
-  const f=Math.max(0,1-Math.abs(182-y)/154);
-  s.copper[y]=color(10+74*f*f,7+14*f,30+66*f);
- }
- for(let i=1;i<200;i++){
-  const x=(i*173.71+phase*(i%4+1)*3)%320,y=(i*i*3.71)%184;
-  s.dot(x,y,Math.sin(i+t*2)>.72?14:4);
- }
- for(let i=-16;i<=16;i++)s.line(160+i*6,186,160+i*52,255,4);
- for(let j=0;j<12;j++){
-  const f=(j+phase*1.7)%12;
-  s.span(186+69*f**3/1728,0,319,f>11?5:4);
- }
- s.span(185,0,319,6);
- view.lamp(phase*.77,pulse);
- if(fly){
-  const sweep=Math.sin(phase*1.45-.12);
-  view.draw(craft,.48+.22*Math.cos(phase),.34+.5*sweep,.48*sweep,.62*sweep,-.14+.14*Math.sin(phase*2),5.35+.32*sweep,mode);
- }else if(slow){
-  view.draw(knot,.44*Math.sin(phase),.55*Math.cos(phase),phase,Math.sin(phase)*.72,0,z,mode);
- }else{
-  view.draw(shell,.79+.51*Math.sin(phase),.37*Math.cos(phase),phase*.94,0,0,z,mode);
-  view.draw(rotor,phase*.85,phase*.43+.65,-phase,0,0,z,mode);
-  view.draw(hub,phase*.48,-phase*1.18,phase*.33,0,0,z,mode);
- }
- lettering(s,'SWERCER',9,2,1,.2);lettering(s,'SWERCER',7,2,14,.2);
-}
-{geometry,view,shell,rotor,hub};
-
-// SWERCER monogram, swept across a chamfered section.
-
-
-function emblem(){
- const points=[],faces=[];
- const path=[[1.24,-1.18],[-.92,-1.18],[-1.2,-.91],[-1.2,-.3],[-.9,0],[.9,0],[1.2,.3],[1.2,.91],[.92,1.18],[-1.24,1.18]];
- const normal=i=>{
-  const [x,y]=path[i],dx=path[i+1][0]-x,dy=path[i+1][1]-y,l=Math.hypot(dx,dy);
-  return [-dy/l,dx/l];
- };
- path.forEach(([x,y],i)=>{
-  const a=normal(Math.max(0,i-1)),b=normal(Math.min(i,8)),d=1+a[0]*b[0]+a[1]*b[1];
-  for(const [w,z] of [[-.22,-.32],[.22,-.32],[.32,-.22],[.32,.22],[.22,.32],[-.22,.32],[-.32,.22],[-.32,-.22]]){
-   const v=y+w*(a[1]+b[1])/d;
-   points.push(x+w*(a[0]+b[0])/d-.23*v,v,z);
-  }
-  if(i)for(let j=0;j<8;j++){
-   const k=i*8+j,l=i*8+(j+1)%8,ink=j%4===0?16:j%2?24:8;
-   faces.push([k-8,l-8,l,ink],[k-8,l,k,ink]);
-  }
- });
- for(let i=1;i<7;i++)faces.push([0,i+1,i,8],[72,72+i,73+i,8]);
- return geometry(points,faces);
-}
-const mark=emblem();
-function showDuel(s,t,part,pulse){
- const second=part===0||part===3||part===5,finale=part===5;
- const beat=t*138/60;
- const u=finale?(beat-48)*Math.PI/16:part===0?t*.56:t*1.48;
- const mode=[3,0,1,1,0,0][part];
- s.p.fill(0);view.clear();
- for(let y=0;y<256;y++){
-  const band=Math.floor(8*Math.max(0,1-Math.abs(y-128)/120));
-  s.copper[y]=second?color(17+band*10,0,34+band*6):color(0,band*6,17+band*10);
- }
- for(let i=1;i<=180;i++){
-  const a=i*2.4,r=(i*17.53+u*(8+i%7))%218;
-  s.dot(160+Math.cos(a)*r,128+Math.sin(a)*r,i%5?5:14);
- }
- view.lamp(u*1.6,pulse);
- if(!second){
-  const z=5.04+.28*Math.cos(u)-.12*pulse;
-  view.draw(shell,.62*Math.sin(u),.54*Math.cos(u*.7),u,0,0,z,mode);
-  view.draw(rotor,u*1.3,.55+u*.44,-u,0,0,z,mode);
-  view.draw(hub,-u*.8,u*1.47,.31*u,0,0,z,mode);
- }else{
-  const x=.29*Math.sin(u),y=.78*Math.sin(u*1.25),roll=.19*Math.cos(u);
-  view.draw(mark,x,y,roll,(finale?.94:.26)*Math.sin(u),0,finale?7.4+.55*Math.cos(u):4.87+.22*Math.sin(u)-.1*pulse,mode);
-  if(finale){
-   // The emblem and both bearings share one depth buffer.
-   const drift=.94*Math.sin(u);
-   view.draw(shell,.38*Math.sin(u),.42*Math.cos(u),u,drift,0,5.25,0);
-   view.draw(rotor,.51*Math.cos(u),.28*Math.sin(u),-u,drift,0,5.25,0);
-  }
-  if(mode===3){
-   // Resample the visible surfaces in object space to keep dots attached.
-   const v=mark.camera;
-   for(let i=0;i<s.p.length;i++)if(view.depth[i]>0)s.p[i]=0;
-   for(const [a,b,c,ink] of mark.faces){
-    const len=(i,j)=>Math.hypot(...[0,1,2].map(k=>v[3*i+k]-v[3*j+k]));
-    const n=Math.ceil(len(a,b)*12),m=Math.ceil(len(b,c)*12);
-    for(let i=0;i<=n;i++)for(let j=0;j<=m;j++){
-     const f=i/n,g=j/m;if(f+g>1)continue;
-     const at=k=>v[3*a+k]*f+v[3*b+k]*(1-f-g)+v[3*c+k]*g;
-     const z=at(2),px=Math.floor(160+view.fx*at(0)/z),py=Math.floor(128+view.fy*at(1)/z);
-     if(view.depth[py*320+px]>1/z+.004)continue;
-     s.span(py,px,px+1,ink+6);s.dot(px,py+1,ink+4);
+  for(let d=5;d<395;d+=.42+d*.009){
+   const scale=218.67/d,dx=cs*d/205,dz=-sn*d/205;
+   let xx=c.x+sn*d-160*dx,zz=c.z+cs*d-160*dz;
+   for(let x=0;x<320;x++,xx+=dx,zz+=dz){
+    const row=zz&1023,i=(row<<10)+(xx&1023);
+    let h=height[i];
+    if(d<95){
+     const u=xx-Math.floor(xx),v=zz-Math.floor(zz),j=(i+1024)&1048575;
+     const a=h+(height[i+1]-h)*u,b=height[j]+(height[j+1]-height[j])*u;
+     h=a+(b-a)*v;
     }
+    const y=Math.max(0,Math.floor(c.horizon+(x-160)*c.roll+(c.y-h)*scale));
+    if(y>=edge[x])continue;
+    let col=ink[i];
+    if(h<5&&d<150){
+     const r=Math.abs(xx-center[row]-(zz-Math.floor(zz))*(center[row+1]-center[row]));
+     if(r<3.6)col=r>2.95?17:r<.24&&(zz&15)<8?22:18;
+     else if(col>=17)col=11;
+    }
+    if(d>255)col=5+(col%8>>2);
+    else if(d>150)col=3+(col%8>>1);
+    for(let k=y;k<edge[x];k++){
+     const j=k*320+x;s.p[j]=col;depth[j]=1/d;
+    }
+    edge[x]=y;
    }
   }
  }
- for(const y of [8,246]){
-  const width=70+Math.floor(37*pulse);
-  for(const a of [0,320-width]){
-   s.span(y,a,a+width-1,second?19:10);
-   s.span(y+1,a,a+width-1,second?22:14);
-  }
- }
- if(finale)lettering(s,'SWERCER',237,1,14,.2);
+ return {height,depth,paint};
 }
 
 const canvas=document.querySelector('canvas'),context=canvas.getContext('2d',{alpha:false});
 const s=new Screen(),image=new ImageData(new Uint8ClampedArray(s.out.buffer),W,H);
 const track=album()[0],map=cueMap(track);
 let ctx,gain,source,running=false,muted=false,origin=0,last=-1,phrase=0;
-const cuts=[28,32,34,36,38,40,48].map(bar=>map.ticks[bar*96].sample);
-const lengthSamples=cuts[6]-cuts[0];
+const cuts=[40,44,48,52,56].map(bar=>map.ticks[bar*96].sample);
+const lengthSamples=cuts[4]-cuts[0];
 const perf={frames:0,skips:0,cost:[]};
 function draw(offset){
- const sample=cuts[0]+offset%lengthSamples,q=lookup(map,sample);
+ const sample=cuts[0]+offset%lengthSamples;
  phrase=cuts.findLastIndex(c=>c<=sample);
- const age=(sample-map.ticks[q.index-q.index%24].sample)/map.rate;
- showDuel(s,(sample-cuts[0])/map.rate,phrase,Math.exp(-10*age));
+ landscape.paint((sample-cuts[0])/lengthSamples);
  if(!running){
   for(let y=216;y<255;y++)s.span(y,55,265,1);
   lettering(s,'PRESS TO PLAY',222,1,14);
-  lettering(s,'ORBIT AND SIGNAL',238,1,15);
+  lettering(s,'SWERCER   VALLEY',238,1,15);
  }
  s.rgba();context.putImageData(image,0,0);
 }
@@ -975,7 +759,7 @@ function frame(){
  requestAnimationFrame(frame);
 }
 function select(which){
- const offset=which<0?0:(cuts[which?5:1]-cuts[0])/map.rate;
+ const offset=which<0?0:(cuts[which?2:0]-cuts[0])/map.rate;
  if(source){
   source.stop();
   const b=source.buffer;
@@ -992,10 +776,10 @@ async function begin(silent=false,which=-1){
   if(!silent){
    ctx=new AudioContext();await ctx.resume();
    const b=ctx.createBuffer(2,lengthSamples,map.rate);
-   b.copyToChannel(track.L.subarray(cuts[0],cuts[6]),0);b.copyToChannel(track.R.subarray(cuts[0],cuts[6]),1);
+   b.copyToChannel(track.L.subarray(cuts[0],cuts[4]),0);b.copyToChannel(track.R.subarray(cuts[0],cuts[4]),1);
    gain=ctx.createGain();gain.gain.value=muted?0:.85;gain.connect(ctx.destination);
    source=ctx.createBufferSource();source.buffer=b;source.loop=true;source.connect(gain);
-   const offset=which<0?0:(cuts[which?5:1]-cuts[0])/map.rate;origin=ctx.currentTime-offset;source.start(0,offset);
+   const offset=which<0?0:(cuts[which?2:0]-cuts[0])/map.rate;origin=ctx.currentTime-offset;source.start(0,offset);
   }
  }catch{source=null}
  if(!source)select(which);
@@ -1008,9 +792,9 @@ document.addEventListener('keydown',e=>{
  else if(key==='m'){muted=!muted;gain?.gain.setTargetAtTime(muted?0:.85,ctx.currentTime,.009)}
  else if(!running)begin(key==='s');
 });
-canvas.onclick=()=>begin(false,running?(phrase<5?1:0):-1);
+canvas.onclick=()=>begin(false,running?(phrase<2?1:0):-1);
 document.addEventListener('visibilitychange',()=>{
  last=-1;if(!document.hidden&&ctx?.state==='suspended')ctx.resume().catch(()=>{});
 });
-init(s);draw(0);
+const landscape=valley(s);draw(0);
 </script></body></html>
