@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
-<title>SWERCER · Valley 06.2</title>
+<title>SWERCER · Valley 06.3</title>
 <style>body{margin:0;background:#000;display:grid;place-items:center;height:100dvh;overflow:hidden}canvas{width:min(100vw,133.333333dvh);aspect-ratio:4/3;height:auto;image-rendering:pixelated;touch-action:manipulation}</style></head>
 <body><canvas width="320" height="256" aria-label="SWERCER"></canvas><script>const periods=[856,808,762,720,678,640,604,570,538,508,480,453,428,404,381,360,339,320,302,285,269,254,240,226,214,202,190,180,170,160,151,143,135,127,120,113];
 function encode(bank,patterns,order){
@@ -622,7 +622,7 @@ class Screen{
   return this.out;
  }
 }
-const glyphs={S:'f888f111f',W:'999999ff9',E:'f888e888f',R:'e999eaa99',C:'f8888888f',A:'6999f9999',T:'f66666666',P:'e999e8888',L:'88888888f',Y:'999966666',I:'f6666666f',N:'99dddbb99',O:'699999996',D:'e9999999e',U:'999999996',M:'9fff99999',G:'f888b999f',F:'f888e8888',B:'e999e999e',H:'9999f9999',X:'999969999',V:'999999966','1':'266222227','2':'e1116888f','3':'e1116111e'};
+const glyphs={K:'99aacaa99',S:'f888f111f',W:'999999ff9',E:'f888e888f',R:'e999eaa99',C:'f8888888f',A:'6999f9999',T:'f66666666',P:'e999e8888',L:'88888888f',Y:'999966666',I:'f6666666f',N:'99dddbb99',O:'699999996',D:'e9999999e',U:'999999996',M:'9fff99999',G:'f888b999f',F:'f888e8888',B:'e999e999e',H:'9999f9999',X:'999969999',V:'999999966','1':'266222227','2':'e1116888f','3':'e1116111e'};
 function lettering(s,text,y,k,ink,lean=0){
  const left=160-Math.floor((5*text.length-1)*k/2);
  for(let i=0;i<text.length;i++){
@@ -652,6 +652,22 @@ function camera(f){
  const z=f*1024,a=f*ridgeTau,x=trail(z),yaw=Math.atan((trail(z+56)-x)/56);
  return {x,z,y:14+22*(1-Math.cos(a))*.5+3*Math.sin(3*a),yaw,
   roll:.067*Math.sin(2*a)+.035*Math.cos(4*a),horizon:117+20*Math.cos(a)+7*Math.sin(3*a)};
+}
+// Två åttataktsprov. Blickpunkten ligger längre fram i den höga flygningen.
+function routeCamera(route,t){
+ const a=t*Math.PI;
+ if(route===0){
+  const z=24+420*t,x=trail(z)+.8*Math.sin(4*a);
+  const yaw=Math.atan((trail(z+34)-x)/34);
+  return {x,z,y:8.6+1.6*Math.cos(3*a),yaw,
+   roll:.108*Math.sin(z*ridgeTau/512)+.045*Math.cos(z*ridgeTau/256),
+   horizon:128+7*Math.cos(3*a)};
+ }
+ const z=285+370*t,lift=Math.sin(a)**2;
+ const path=q=>trail(q)+13+29*Math.exp(-(((q-501)/88)**2));
+ const x=path(z),yaw=Math.atan((path(z+100)-x)/100)-.09*Math.sin(2*a);
+ return {x,z,y:22+34*lift+7*t,yaw,roll:-.085*Math.sin(2*a),
+  horizon:120-45*lift+6*Math.cos(2*a)};
 }
 function valley(s){
  const center=Float32Array.from({length:1025},(_,z)=>trail(z));
@@ -709,8 +725,8 @@ function valley(s){
    }
   }
  }
- function paint(f){
-  const c=camera(f),sn=Math.sin(c.yaw),cs=Math.cos(c.yaw),sun=185-175*c.yaw;
+ function paint(f,c=camera(f)){
+  const sn=Math.sin(c.yaw),cs=Math.cos(c.yaw),sun=185-175*c.yaw;
   s.p.fill(0);depth.fill(0);edge.fill(256);
   for(let y=0;y<256;y++){
    const a=Math.max(0,Math.min(1,(y+18)/(c.horizon+12)));
@@ -788,11 +804,17 @@ const perf={frames:0,skips:0,cost:[]};
 function draw(offset){
  const sample=cuts[0]+offset%lengthSamples;
  phrase=cuts.findLastIndex(c=>c<=sample);
- landscape.paint((sample-cuts[0])/lengthSamples);
+ const route=phrase<2?0:1,start=cuts[route*2];
+ const t=(sample-start)/(cuts[route*2+2]-start);
+ landscape.paint((sample-cuts[0])/lengthSamples,routeCamera(route,t));
+ if(running&&t<.14){
+  for(let y=228;y<247;y++)s.span(y,116,204,1);
+  lettering(s,route?'2   LAKE':'1   ROAD',233,1,23);
+ }
  if(!running){
   for(let y=216;y<255;y++)s.span(y,55,265,1);
   lettering(s,'PRESS TO PLAY',222,1,14);
-  lettering(s,'SWERCER   VALLEY',238,1,15);
+  lettering(s,'1 ROAD     2 LAKE',238,1,15);
  }
  s.rgba();context.putImageData(image,0,0);
 }
