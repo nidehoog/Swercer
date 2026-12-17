@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
-<title>SWERCER · Pulse 08.1</title>
+<title>SWERCER · Pulse 08.1b</title>
 <style>body{margin:0;background:#000;display:grid;place-items:center;height:100dvh;overflow:hidden}canvas{width:min(100vw,133.333333dvh);aspect-ratio:4/3;height:auto;image-rendering:pixelated;touch-action:manipulation}</style></head>
 <body><canvas width="320" height="256" aria-label="SWERCER"></canvas><script>const periods=[856,808,762,720,678,640,604,570,538,508,480,453,428,404,381,360,339,320,302,285,269,254,240,226,214,202,190,180,170,160,151,143,135,127,120,113];
 function encode(bank,patterns,order){
@@ -691,8 +691,7 @@ function pulseScene(s){
    }
   }
  }
- function paint(part,u){
-  const t=(part+u)*480/138,beat=Math.exp(-6*((u*8)%1));
+ function layer(part,t,beat){
   s.p.fill(0);s.copper.fill(s.pal[1]);
   if(part===0){
    bars(t,beat);field(t,0);
@@ -704,9 +703,24 @@ function pulseScene(s){
    field(t,1+beat);
   }else if(part===2){
    field(t,0);
-   plasma(t,Math.floor(118*Math.max(0,4*u-3)));
    grid(t,beat);
   }else plasma(t,256);
+ }
+ // Båda lagren rör sig under svepet. Kopiera även Copper-färgen per rad.
+ const back=new Uint8Array(s.p.length),bands=new Uint32Array(256);
+ function paint(part,u){
+  const t=(part+u)*480/138,beat=Math.exp(-6*((u*8)%1));
+  layer(part,t,beat);
+  if(u<=.75)return 0;
+  const v=Math.min(1,(u-.75)*4);
+  const rows=Math.round(256*v*v*(3-2*v));
+  back.set(s.p);bands.set(s.copper);
+  const next=(part+1)%4;
+  layer(next,next===0?(u-1)*480/138:t,beat);
+  const start=part%2?0:rows,end=part%2?256-rows:256;
+  s.p.set(back.subarray(start*320,end*320),start*320);
+  s.copper.set(bands.subarray(start,end),start);
+  return rows;
  }
  return {paint};
 }
