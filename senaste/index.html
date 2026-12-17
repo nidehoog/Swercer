@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
-<title>SWERCER · Intro 09.2</title>
+<title>SWERCER · Sprite Cast 10.1</title>
 <style>body{margin:0;background:#000;display:grid;place-items:center;height:100dvh;overflow:hidden}canvas{width:min(100vw,133.333333dvh);aspect-ratio:4/3;height:auto;image-rendering:pixelated;touch-action:manipulation}</style></head>
 <body><canvas width="320" height="256" aria-label="SWERCER"></canvas><script>const periods=[856,808,762,720,678,640,604,570,538,508,480,453,428,404,381,360,339,320,302,285,269,254,240,226,214,202,190,180,170,160,151,143,135,127,120,113];
 function encode(bank,patterns,order){
@@ -756,110 +756,155 @@ function identityScene(s,artOnly=false){
 
 
 
-function introEase(v){
- const a=Math.max(0,Math.min(1,v));
- return a*a*(3-2*a);
-}
-function introScene(s){
- const art=new Screen(),chrome=identityScene(art,true),mask=chrome.masks[0];
- s.pal.set(art.pal);
- const points=[];
- for(let y=30;y<147;y+=2)for(let x=2;x<318;x+=2){
-  if(!mask[y*320+x])continue;
-  const i=points.length,a=i*2.39996323,b=i*.071,r=82+24*Math.cos(b);
-  points.push([x-160,y-86,r*Math.cos(a),r*Math.sin(a)*.67+18*Math.sin(b),r*Math.sin(a)*.63-19*Math.sin(b)]);
+function castScene(s){
+ const inks='000 102 214 326 549 85b 136 269 4cd 9ef fff 411 932 d53 f94 fda 143 275 5b5 ae6 efa 613 b25 e48 f8b fcd 335 557 88a bcd def ff6'.split(' ');
+ inks.forEach((v,i)=>s.pal[i]=color(...v.split('').map(n=>parseInt(n,16)*17)));
+ const pi=Math.PI;
+ function box(x,y,w,h,c){for(let j=0;j<h;j++)s.span(y+j,x,x+w-1,c)}
+ function oval(x,y,w,h,c){
+  h=Math.max(1,Math.round(h));
+  for(let j=-h;j<=h;j++){const r=Math.round(w*Math.sqrt(1-j*j/(h*h)));s.span(y+j,x-r,x+r,c)}
  }
- const colors=s.pal.slice(),zbuf=new Float32Array(81920);
- function paint(beat,preview=false){
-  const t=beat*60/138,pulse=Math.exp(-6*(beat%1));
-  const form=introEase((beat-1)/7),sweep=Math.round(320*introEase((beat-9)/6));
-  const fade=preview?1:Math.min(introEase(beat/.9),introEase((32-beat)/2));
-  const rise=introEase((beat-3)/9);
-  const base=95+Math.round(71*rise),offset=base-155;
-  s.p.fill(0);zbuf.fill(-500);
-  for(let i=0;i<32;i++){
-   const v=colors[i];
-   s.pal[i]=color((v&255)*fade,((v>>8)&255)*fade,((v>>16)&255)*fade);
-  }
-  for(let y=0;y<256;y++){
-   const h=Math.max(0,1-Math.abs(180-y)/127);
-   s.copper[y]=color((9+84*h*h)*fade,(3+18*h)*fade,(26+86*h)*fade);
-  }
-  for(let i=0;i<220;i++){
-   const x=(i*167.213+t*(2+i%4)*4)%320,y=i*i*3.743%179;
-   s.dot(x,y,Math.sin(t*2+i)>.94?11:3);
-  }
-  for(let i=-16;i<=16;i++)s.line(160+i*6,181,160+i*54,255,3);
-  for(let j=0;j<12;j++){
-   const f=(j+beat*.55)%12;
-   s.span(181+74*(f/12)**3,0,319,f>11?4:3);
-  }
-  s.span(180,0,319,5);
-  const cy=86+offset+Math.round(98*(1-rise)),angle=(1-form)*4.7;
-  const ca=Math.cos(angle),sa=Math.sin(angle);
-  if(sweep<320)for(const [x,y,a,b,c] of points){
-   if(x+160<sweep)continue;
-   const h=(a*ca-c*sa)*(1-form)+x*form;
-   const z=(a*sa+c*ca)*(1-form),k=285/(285-z);
-   const px=Math.round(160+h*k),py=Math.round(cy+(b*(1-form)+y*form)*k);
-   if(px<0||py<0||px>=319||py>=255)continue;
-   const i=py*320+px;
-   if(z<zbuf[i])continue;
-   zbuf[i]=z;
-   const ink=Math.max(7,Math.min(12,Math.round(10+z*.019+Math.sin(x*.04+t))));
-   s.p[i]=ink;
-   if(z>25||form>.78)s.p[i+1]=ink;
-  }
-  if(sweep){
-   chrome.paint(0,t);
-   for(let y=30;y<147;y++)for(let x=0;x<sweep;x++){
-    const ink=art.p[y*320+x];
-    if(ink)s.p[(y+offset)*320+x]=ink;
-   }
-   if(sweep<320)for(let y=45;y<145;y++)if(mask[y*320+sweep])s.span(y+offset,sweep-2,sweep+1,12);
-  }
-  if(beat>=16){
-   for(const [x,delay] of [[43,16],[161,20],[287,24]]){
-    let edge=30;
-    while(edge<146&&!mask[edge*320+x])edge++;
-    const y=edge+offset;
-    const r=Math.round(10*Math.max(0,1-Math.abs(beat-delay-1.5)/1.5));
-    if(r>0){
-     s.line(x-r,y,x+r,y,11);s.line(x,y-r,x,y+r,11);
-     s.span(y,x-1,x+1,12);
-    }
-   }
-   const w=Math.round(132*introEase((beat-16)/2));
-   for(const side of [-1,1]){
-    const x=160+side*w;
-    s.span(151,Math.min(x,160),Math.max(x,160),8);
-    s.span(152,x-2,x+2,10+Math.round(pulse*2));
-   }
-   if(beat>=18){
-    const text=preview?'PRESS TO PLAY':'PHASE CIRCUIT II';
-    const count=Math.floor(text.length*introEase((beat-18)/2));
-    typeLine(s,text.slice(0,count).padEnd(text.length),158,1);
-   }
-  }
-  return sweep;
+ function rod(x,y,u,v,r,c){
+  for(let i=-r;i<=r;i++)for(let j=-r;j<=r;j++)s.line(x+i,y+j,u+i,v+j,c);
  }
- return {paint,points};
+ function orb(x,y,r,c){
+  oval(x,y,r+1,r+1,1);oval(x,y,r,r,c);oval(x-1,y-2,r-2,r-2,c+1);
+  oval(x-r*.25,y-r*.35,r*.45,r*.36,c+2);oval(x-r*.4,y-r*.48,2,1,10);
+ }
+ function panel(x,y,w,h,c){
+  box(x-2,y-2,w+4,h+4,1);box(x,y,w,h,c);box(x,y,w-3,h-4,c+1);
+  box(x+2,y,w-6,2,c+2);box(x,y+2,2,h-7,c+2);
+ }
+ function eye(x,y,r,look,blink){
+  oval(x,y,r+1,r+2,1);oval(x,y,r,r+1,10);
+  if(blink){box(x-r,y-1,r*2,3,1);return}
+  oval(x+look,y+1,r*.48,r*.66,1);box(x+look-1,y-2,2,2,10);
+ }
+ function stage(id,b){
+  s.p.fill(0);
+  for(let y=0;y<256;y++)s.copper[y]=color(16+Math.floor(y/40)*9,8,35+y*.31);
+  for(let i=0;i<80;i++)s.dot((i*73.9)%320,37+i*i%140,i%7?4:9);
+  for(let i=-12;i<=12;i++)s.line(160+i*13,181,160+i*31,255,4);
+  for(const y of [181,188,198,213,235])s.span(y,0,319,4);
+  const a=[14,19,24][id];
+  box(0,0,320,31,1);box(0,31,320,1,a);
+  typeLine(s,['A   SHORT CIRCUIT','B   CUBE CONTROL','C   BOUNCE BACK'][id],10,1,10);
+  box(0,222,320,34,1);
+  for(let i=0;i<16;i++)box(64+12*i,223,10,2,i<=b?a:3);
+ }
+ function robot(b){
+  const fault=b>=6&&b<13,shake=fault?Math.round(4*Math.sin(b*24)):0;
+  const shock=Math.max(0,1-((b-8)/2)**2),jump=Math.round(46*shock);
+  const x=100-Math.round(15*shock),y=121-jump+Math.round(2*Math.cos(b*pi));
+  const mx=201+shake;
+  oval(105,196,48,7,1);oval(222,196,48,7,1);
+  panel(mx,113,51,78,26);panel(mx-6,98+shake,63,38,12);
+  box(mx+1,105+shake,49,22,1);
+  for(let i=0;i<6;i++)box(mx+4+i*8,109+shake,5,14,fault?(i+Math.floor(b*9))%2?31:23:i<b?18:16);
+  for(let j=0;j<4;j++)box(mx+7,146+j*8,35,4,1);
+  const pull=Math.min(1,Math.max(0,b-4.1))*Math.min(1,Math.max(0,15-b));
+  const lever=160+Math.round(pull*24)+shake;
+  rod(mx,148,lever,115,2,29);orb(lever,115,8,21);
+  for(const sign of [-1,1]){
+   const u=x+sign*13;
+   rod(u,y+36,u+sign*4,y+59,4,27);panel(u-11,y+56,25,11,12);
+   rod(u,y+15,u+sign*19,y+26,4,28);
+   const v=sign<0?x-40:fault?x+41:lever-7,w=sign<0?y+10:fault?y-7:115;
+   rod(u+sign*19,y+26,v,w,3,27);orb(v,w,7,12);
+   if(sign<0){
+    rod(v,w-2,v-5,w-20,2,29);oval(v-5,w-22,7,7,29);box(v-8,w-30,7,9,1);
+   }
+  }
+  panel(x-20,y+6,40,37,12);panel(x-12,y+15,24,17,26);
+  box(x-6,y+20,12,5,fault?23:9);
+  rod(x,y-38,x+shake,y-51,1,28);orb(x+shake,y-52,5,21);
+  panel(x-30,y-39,60,44,27);panel(x-24,y-31,48,23,6);
+  box(x-21,y-28,42,16,1);
+  for(const n of [-1,1])box(x+n*10-3,y-25,7,fault?11:7,fault?31:9);
+  box(x-9,y-4,18,3,26);
+  if(fault)for(let i=0;i<9;i++){
+   const t=(b*.75+i*.123)%1,u=mx+25+(i-4)*16*t,v=96-180*t*(1-t);
+   box(u,v,5,5,i%2?31:29);box(u+1,v+1,2,2,1);
+  }
+  if(b>12&&b<15)typeLine(s,'OOPS!',49,1,15);
+ }
+ function alien(b){
+  const trap=Math.min(1,Math.max(0,(b-5)/2),Math.max(0,(15-b)/2));
+  const x=95,y=116+Math.round(3*Math.sin(b*pi));
+  oval(108,196,59,8,1);
+  for(let j=-2;j<=2;j++){
+   const k=x+j*13+7*Math.sin(b*3+j);
+   rod(x,y+34,k,184,4,17);oval(k,187,10,5,18);
+  }
+  oval(x,y+31,23,29,17);oval(x-3,y+26,18,24,18);
+  for(const n of [-1,1]){
+   rod(x+16*n,y-24,x+n*26,y-52,2,18);
+   orb(x+n*26,y-53,6,17);
+  }
+  oval(x,y-10,38,32,17);oval(x-2,y-14,35,28,18);oval(x-6,y-23,26,17,19);
+  for(const n of [-1,1])eye(x+n*15,y-16,12,trap>.8?-3:4,b%4<.16);
+  oval(x+3,y+5,9,trap>.8?8:2,1);
+  panel(147,154,56,39,26);box(153,161,44,7,6);
+  const stick=174+Math.round(15*Math.sin(b*2));
+  rod(174,157,stick,130,2,29);rod(107,y+30,stick-5,131,3,18);orb(stick,130,8,21);
+  const cx=234-139*trap,cy=91+13*trap,r=29+trap*10;
+  const verts=[];
+  for(let i=0;i<8;i++){
+   const a=b*.84,u=i&1?r:-r,v=i&2?r:-r,w=i&4?r:-r;
+   const h=u*Math.sin(a)+w*Math.cos(a);
+   verts.push([cx+u*Math.cos(a)-w*Math.sin(a),cy+v*.85+h*.5]);
+  }
+  for(let i=0;i<8;i++)for(const k of [1,2,4])if(!(i&k))rod(...verts[i],...verts[i+k],1,k===4?24:9);
+  if(b>9&&b<13)typeLine(s,'HELP!',39,1,31);
+ }
+ function bounce(b){
+  const u=Math.min(1,Math.max(0,(b-8)/2)),hit=Math.max(0,1-Math.abs(b-10)/2);
+  const h=35-29*hit+4*Math.sin(b*pi),x=160+26*Math.sin(b*pi/4)*(1-hit),y=188-h;
+  oval(x,194,61,8,1);
+  for(const n of [-1,1]){
+   oval(x+n*20,187,16,6,23);
+   rod(x+n*20,y,x+n*48,y-14,3,22);orb(x+n*48,y-14,8,21);
+  }
+  oval(x,y,36+24*hit,h,22);oval(x-2,y-2,32+23*hit,h*.88,23);
+  for(const n of [-1,1])eye(x+n*13,y-6,9,Math.round(4*Math.sin(b*pi)),hit>.45);
+  if(hit<.4)oval(x,y+12,6,5,1);
+  for(let i=0;i<3;i++){
+   const t=(b/4+i/3)%1;
+   let px=x-49*Math.cos(t*2*pi),py=y-28-68*Math.abs(Math.sin(t*2*pi)),r=10;
+   if(i===1&&b>=8){
+    const v=Math.min(1,(b-8)/2);
+    const q=Math.min(1,v*3);
+    px=px*(1-q)+(x+25*(1-v)+Math.max(0,b-10)*65)*q;
+    py=py*(1-q)+(65+83*v*v-60*Math.abs(Math.sin(Math.max(0,b-10)*pi/2)))*q;
+    r=10+24*u;
+   }
+   orb(px,py,r,[6,12,17][i]);
+  }
+ }
+ function paint(id,b,preview=false){
+  stage(id,b);[robot,alien,bounce][id](b);
+  typeLine(s,preview?'PRESS TO PLAY':'A   B   C    REPLAY',235,1,10);
+ }
+ return {paint};
 }
 
 const canvas=document.querySelector('canvas'),context=canvas.getContext('2d',{alpha:false});
 const s=new Screen(),image=new ImageData(new Uint8ClampedArray(s.out.buffer),W,H);
 const track=album()[0],map=cueMap(track);
 let ctx,gain,source,running=false,muted=false,origin=0,last=-1,phrase=0;
-const cuts=[0,2,4,6,8].map(bar=>bar===64?map.loopSamples:map.ticks[bar*96].sample);
+const cuts=[44,45,46,47,48].map(bar=>bar===64?map.loopSamples:map.ticks[bar*96].sample);
 const lengthSamples=cuts[4]-cuts[0];
 
 
+let actor=0,firstActor=0;
 const perf={frames:0,skips:0,cost:[]};
 function draw(offset){
  const sample=cuts[0]+offset%lengthSamples;
  phrase=cuts.findLastIndex(c=>c<=sample);
- const beat=(phrase+(sample-cuts[phrase])/(cuts[phrase+1]-cuts[phrase]))*8;
- effects.paint(running?beat:22,!running);
+ actor=(firstActor+Math.floor(offset/lengthSamples))%3;
+ const beat=(phrase+(sample-cuts[phrase])/(cuts[phrase+1]-cuts[phrase]))*4;
+ effects.paint(actor,running?beat:2,!running);
  s.rgba();context.putImageData(image,0,0);
 }
 function clockTime(){
@@ -880,8 +925,16 @@ function frame(){
  }
  requestAnimationFrame(frame);
 }
-async function begin(silent=false){
- if(running)return;
+async function begin(silent=false,id=0){
+ firstActor=id;
+ if(running){
+  if(source){
+   const buffer=source.buffer;
+   source.stop();source=ctx.createBufferSource();source.buffer=buffer;
+   source.loop=true;source.connect(gain);origin=ctx.currentTime;source.start();
+  }else origin=performance.now();
+  last=-1;return;
+ }
  running=true;
  try{
   if(!silent){
@@ -899,12 +952,16 @@ async function begin(silent=false){
 document.addEventListener('keydown',e=>{
  if(e.repeat||e.altKey||e.ctrlKey||e.metaKey)return;
  const key=e.key.toLowerCase();
- if(key==='m'){muted=!muted;gain?.gain.setTargetAtTime(muted?0:.85,ctx.currentTime,.009)}
+ if(['a','b','c','1','2','3'].includes(key))begin(false,'abc123'.indexOf(key)%3);
+ else if(key==='m'){muted=!muted;gain?.gain.setTargetAtTime(muted?0:.85,ctx.currentTime,.009)}
  else if(!running)begin(key==='s');
 });
-canvas.onclick=()=>begin();
+canvas.onclick=e=>{
+ const b=canvas.getBoundingClientRect(),x=(e.clientX-b.left)*320/b.width,y=(e.clientY-b.top)*256/b.height;
+ begin(false,!running?0:y>222&&x<155?Math.max(0,Math.min(2,Math.floor((x-30)/42))):y>222?actor:(actor+1)%3);
+};
 document.addEventListener('visibilitychange',()=>{
  last=-1;if(!document.hidden&&ctx?.state==='suspended')ctx.resume().catch(()=>{});
 });
-const effects=introScene(s);draw(0);
+const effects=castScene(s);draw(0);
 </script></body></html>
