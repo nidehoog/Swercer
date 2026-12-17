@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
-<title>SWERCER · Valley 06.3</title>
+<title>SWERCER · Valley 07.1</title>
 <style>body{margin:0;background:#000;display:grid;place-items:center;height:100dvh;overflow:hidden}canvas{width:min(100vw,133.333333dvh);aspect-ratio:4/3;height:auto;image-rendering:pixelated;touch-action:manipulation}</style></head>
 <body><canvas width="320" height="256" aria-label="SWERCER"></canvas><script>const periods=[856,808,762,720,678,640,604,570,538,508,480,453,428,404,381,360,339,320,302,285,269,254,240,226,214,202,190,180,170,160,151,143,135,127,120,113];
 function encode(bank,patterns,order){
@@ -669,6 +669,18 @@ function routeCamera(route,t){
  return {x,z,y:22+34*lift+7*t,yaw,roll:-.085*Math.sin(2*a),
   horizon:120-45*lift+6*Math.cos(2*a)};
 }
+// Fyra takter vid vägen, därefter ett mjukt lyft i fyra takter.
+function valleyRide(t){
+ const z=38+420*t,a=t*ridgeTau;
+ const u=Math.max(0,2*t-1),lift=u*u*(3-2*u);
+ const x=trail(z)+.55*Math.sin(2*a)*(1-lift)+32*lift;
+ const look=34+60*lift;
+ const yaw=Math.atan((trail(z+look)+lift*38-x)/look);
+ const bend=.10*Math.sin(z*ridgeTau/512)+.05*Math.cos(z*ridgeTau/256);
+ return {x,z,y:7.8+.95*Math.cos(2*a)+34*lift,yaw,
+  roll:bend*(1-.65*lift)-.048*Math.sin(Math.PI*u)**2,
+  horizon:128+5*Math.cos(2*a)-43*lift};
+}
 function valley(s){
  const center=Float32Array.from({length:1025},(_,z)=>trail(z));
  const height=new Float32Array(1024*1024),ink=new Uint8Array(height.length);
@@ -700,7 +712,30 @@ function valley(s){
   const shade=Math.max(0,Math.min(6,Math.floor(3.2+l*1.6+field(x,z)*.8)));
   ink[i]=r<3.6?(r>2.7?17:r<.6&&z%10<5?22:18):h>64+field(x,z)*3?28+(shade>>1):h>30?24+shade:8+shade;
  }
+ const posts=[];
+ for(let z=0;z<1024;z+=16)for(const side of [-1,1]){
+  const x=trail(z)+side*4.1;
+  posts.push({x,z,base:height[z*1024+Math.round(x)]});
+ }
  function forest(c,sn,cs){
+  for(const p of posts){
+   const dx=p.x-c.x,dz=((p.z-c.z+1536)%1024)-512,d=sn*dx+cs*dz;
+   if(d<3||d>104)continue;
+   const x=Math.round(160+(cs*dx-sn*dz)*205/d);
+   if(x<0||x>=320)continue;
+   const bottom=Math.round(c.horizon+(x-160)*c.roll+(c.y-p.base)*218.67/d);
+   const h=Math.round(290/d),w=Math.floor(22/d);
+   for(let j=0;j<=h;j++){
+    const y=bottom-j;
+    if(y<0||y>=256)continue;
+    for(let k=Math.max(0,x-w);k<=Math.min(319,x+w);k++){
+     const i=y*320+k;
+     if(depth[i]>=1/d)continue;
+     depth[i]=1/d;
+     s.p[i]=j>.82*h?20:j>.53*h?16:21;
+    }
+   }
+  }
   for(const tree of trees){
    const dx=tree.x-c.x,dz=((tree.z-c.z+1536)%1024)-512;
    const d=sn*dx+cs*dz;
@@ -798,23 +833,18 @@ const canvas=document.querySelector('canvas'),context=canvas.getContext('2d',{al
 const s=new Screen(),image=new ImageData(new Uint8ClampedArray(s.out.buffer),W,H);
 const track=album()[0],map=cueMap(track);
 let ctx,gain,source,running=false,muted=false,origin=0,last=-1,phrase=0;
-const cuts=[40,44,48,52,56].map(bar=>map.ticks[bar*96].sample);
+const cuts=[36,38,40,42,44].map(bar=>map.ticks[bar*96].sample);
 const lengthSamples=cuts[4]-cuts[0];
 const perf={frames:0,skips:0,cost:[]};
 function draw(offset){
  const sample=cuts[0]+offset%lengthSamples;
  phrase=cuts.findLastIndex(c=>c<=sample);
- const route=phrase<2?0:1,start=cuts[route*2];
- const t=(sample-start)/(cuts[route*2+2]-start);
- landscape.paint((sample-cuts[0])/lengthSamples,routeCamera(route,t));
- if(running&&t<.14){
-  for(let y=228;y<247;y++)s.span(y,116,204,1);
-  lettering(s,route?'2   LAKE':'1   ROAD',233,1,23);
- }
+ const t=phrase<2?.5*(sample-cuts[0])/(cuts[2]-cuts[0]):.5+.5*(sample-cuts[2])/(cuts[4]-cuts[2]);
+ landscape.paint(t*.5,valleyRide(t));
  if(!running){
   for(let y=216;y<255;y++)s.span(y,55,265,1);
   lettering(s,'PRESS TO PLAY',222,1,14);
-  lettering(s,'1 ROAD     2 LAKE',238,1,15);
+  lettering(s,'VALLEY RISE',238,1,15);
  }
  s.rgba();context.putImageData(image,0,0);
 }
