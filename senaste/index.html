@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
-<title>SWERCER · Vector + Flow 08.3</title>
+<title>SWERCER · Fusion 08.3b</title>
 <style>body{margin:0;background:#000;display:grid;place-items:center;height:100dvh;overflow:hidden}canvas{width:min(100vw,133.333333dvh);aspect-ratio:4/3;height:auto;image-rendering:pixelated;touch-action:manipulation}</style></head>
 <body><canvas width="320" height="256" aria-label="SWERCER"></canvas><script>const periods=[856,808,762,720,678,640,604,570,538,508,480,453,428,404,381,360,339,320,302,285,269,254,240,226,214,202,190,180,170,160,151,143,135,127,120,113];
 function encode(bank,patterns,order){
@@ -813,7 +813,7 @@ function fluxScene(s){
 
 
 
-function stylesScene(s){
+function stylesScene(s,combined=false){
  const pulse=pulseScene(s),flux=fluxScene(s);
  const vertices=new Float32Array(24);
  function cage(t,size,ink){
@@ -846,27 +846,48 @@ function stylesScene(s){
   for(let y=231;y<248;y++)s.span(y,126,194,1);
   lettering(s,part<4?'1 VECTOR':'2 FLOW',235,1,8);
  }
- return sweep(s,layer,[2,6],8);
+ if(!combined)return sweep(s,layer,[2,6],8);
+ const dots=new Uint8Array(s.p.length);
+ const shadows=[1,1,1,1,2,2,3,2,2,1,1,30,30,9,30,30,1,1,1,2,2,2,1,23,23,24,24,23,23,1];
+ function sequence(part,t,beat){
+  if(part===0)pulse.layer(2,t,beat);
+  else if(part===1)flux.layer(0,t,beat);
+  else if(part===2){
+   pulse.layer(1,t,beat);
+   const v=Math.max(0,Math.min(1,t*138/480-2));
+   for(let j=0;j<4;j++)cage(t*1.25-j*(.12+v*.65),55-j*11+beat*2,[3,10,24,17][j]);
+  }else if(part===3)flux.layer(1,t,beat);
+  else{
+   const local=t-2*480/138;
+   flux.layer(2,local,beat);
+   dots.set(s.p);
+   pulse.layer(3,t*.42,beat);
+   for(let i=0;i<dots.length;i++){
+    if(dots[i]!==1)s.p[i]=dots[i];
+    else if(i>=642&&dots[i-642]!==1)s.p[i]=1;
+    else s.p[i]=shadows[s.p[i]];
+   }
+  }
+ }
+ return sweep(s,sequence,[4],6);
 }
 
 const canvas=document.querySelector('canvas'),context=canvas.getContext('2d',{alpha:false});
 const s=new Screen(),image=new ImageData(new Uint8ClampedArray(s.out.buffer),W,H);
 const track=album()[0],map=cueMap(track);
 let ctx,gain,source,running=false,muted=false,origin=0,last=-1,phrase=0;
-const cuts=[52,54,56,58,60].map(bar=>map.ticks[bar*96].sample);
-const lengthSamples=cuts[4]-cuts[0];
-let style=0,flip=0,lap=0;
+const cuts=[52,54,56,58,60,62,64].map(bar=>bar===64?map.loopSamples:map.ticks[bar*96].sample);
+const lengthSamples=cuts[6]-cuts[0];
+
 const perf={frames:0,skips:0,cost:[]};
 function draw(offset){
  const sample=cuts[0]+offset%lengthSamples;
  phrase=cuts.findLastIndex(c=>c<=sample);
- lap=Math.floor(offset/lengthSamples)%2;
- style=lap^flip;
- effects.paint(style*4+phrase,(sample-cuts[phrase])/(cuts[phrase+1]-cuts[phrase]));
+ effects.paint(phrase,(sample-cuts[phrase])/(cuts[phrase+1]-cuts[phrase]));
  if(!running){
   for(let y=216;y<255;y++)s.span(y,55,265,1);
   lettering(s,'PRESS TO PLAY',222,1,14);
-  lettering(s,'1 VECTOR   2 FLOW',238,1,15);
+  lettering(s,'FUSION',238,1,15);
  }
  s.rgba();context.putImageData(image,0,0);
 }
@@ -888,15 +909,14 @@ function frame(){
  }
  requestAnimationFrame(frame);
 }
-async function begin(silent=false,which=-1){
- if(running){flip=lap^(which<0?1-style:which);return}
- flip=which===1?1:0;
+async function begin(silent=false){
+ if(running)return;
  running=true;
  try{
   if(!silent){
    ctx=new AudioContext();await ctx.resume();
    const b=ctx.createBuffer(2,lengthSamples,map.rate);
-   b.copyToChannel(track.L.subarray(cuts[0],cuts[4]),0);b.copyToChannel(track.R.subarray(cuts[0],cuts[4]),1);
+   b.copyToChannel(track.L.subarray(cuts[0],cuts[6]),0);b.copyToChannel(track.R.subarray(cuts[0],cuts[6]),1);
    gain=ctx.createGain();gain.gain.value=muted?0:.85;gain.connect(ctx.destination);
    source=ctx.createBufferSource();source.buffer=b;source.loop=true;source.connect(gain);
    origin=ctx.currentTime;source.start(0);
@@ -908,13 +928,12 @@ async function begin(silent=false,which=-1){
 document.addEventListener('keydown',e=>{
  if(e.repeat||e.altKey||e.ctrlKey||e.metaKey)return;
  const key=e.key.toLowerCase();
- if(['1','2'].includes(key))begin(false,Number(key)-1);
- else if(key==='m'){muted=!muted;gain?.gain.setTargetAtTime(muted?0:.85,ctx.currentTime,.009)}
+ if(key==='m'){muted=!muted;gain?.gain.setTargetAtTime(muted?0:.85,ctx.currentTime,.009)}
  else if(!running)begin(key==='s');
 });
 canvas.onclick=()=>begin();
 document.addEventListener('visibilitychange',()=>{
  last=-1;if(!document.hidden&&ctx?.state==='suspended')ctx.resume().catch(()=>{});
 });
-const effects=stylesScene(s);draw(0);
+const effects=stylesScene(s,true);draw(0);
 </script></body></html>
