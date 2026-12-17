@@ -1,0 +1,908 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>SWERCER · Valley 07.1</title>
+<style>body{margin:0;background:#000;display:grid;place-items:center;height:100dvh;overflow:hidden}canvas{width:min(100vw,133.333333dvh);aspect-ratio:4/3;height:auto;image-rendering:pixelated;touch-action:manipulation}</style></head>
+<body><canvas width="320" height="256" aria-label="SWERCER"></canvas><script>const periods=[856,808,762,720,678,640,604,570,538,508,480,453,428,404,381,360,339,320,302,285,269,254,240,226,214,202,190,180,170,160,151,143,135,127,120,113];
+function encode(bank,patterns,order){
+ const data=new Uint8Array(1084+1024*patterns.length+bank.reduce((n,s)=>n+s.pcm.length,0));
+ const word=(i,v)=>{data[i]=v>>8;data[i+1]=v};
+ const label=(i,s)=>data.set(new TextEncoder().encode(s),i);
+ label(0,'SWERCER / ICE RELAY');label(1080,'M.K.');
+ data[950]=order.length;data[951]=127;data.set(order,952);
+ let pos=1084+1024*patterns.length;
+ for(let j=0;j<31;j++){
+  const h=20+j*30,s=bank[j]; word(h+28,1);
+  if(!s)continue;
+  const {pcm,start=0,len=2,vol,tune=0}=s;
+  if(pcm.length%2||pcm.length>131070||start%2||len%2||start+len>pcm.length||vol>64||vol<0||tune>7||tune< -8)throw Error('Sample header');
+  label(h,s.name.slice(0,22));word(h+22,pcm.length/2);data[h+24]=tune&15;data[h+25]=vol;
+  word(h+26,start/2);word(h+28,len/2);data.set(pcm,pos);pos+=pcm.length;
+ }
+ patterns.forEach((p,k)=>p.forEach(([s,n,e=0,x=0],i)=>{
+  const v=periods[n]||0;
+  data.set([(s&16)|(v>>8),v,(s<<4)|e,x],1084+1024*k+4*i);
+ }));
+ return data;
+}
+function decode(d){
+ const word=i=>d[i]*256+d[i+1];
+ if(String.fromCharCode(...d.slice(1080,1084))!=='M.K.'||!d[950]||d[950]>128)throw Error('MOD header');
+ const order=d.slice(952,952+d[950]),bank=[null];
+ let pos=1084+1024*(1+Math.max(...order));
+ for(let i=20;i<950;i+=30){
+  const n=2*word(i+22),start=2*word(i+26),len=2*word(i+28),vol=d[i+25],tune=(d[i+24]^8)-8;
+  if(pos+n>d.length||vol>64||(len>2&&start+len>n))throw Error('Invalid sample');
+  bank.push({pcm:new Int8Array(d.slice(pos,pos+n).buffer),start,len,vol,tune});pos+=n;
+ }
+ return {bank,order,cell(k,row,c){
+  const i=1084+1024*k+row*16+c*4;
+  return [(d[i]&240)|(d[i+2]>>4),word(i)&4095,d[i+2]&15,d[i+3]];
+ }};
+}
+function timeline(mod,rate){
+ let speed=6,bpm=125,time=0;
+ const cues=[];
+ mod.order.forEach((pattern,order)=>{
+  for(let row=0;row<64;row++){
+   const cells=[0,1,2,3].map(c=>mod.cell(pattern,row,c));
+   for(const [,,e,x] of cells)if(e===15&&x){if(x<32)speed=x;else bpm=x}
+   for(let tick=0;tick<speed;tick++){
+    cues.push({order,pattern,row,tick,speed,bpm,sample:Math.round(time),cells});
+    time+=rate*2.5/bpm;
+   }
+  }
+ });
+ return {cues,length:Math.round(time)};
+}
+function voice(){
+ return {p:0,vol:0,pos:0,phase:0,slide:0,depth:0,vib:0,offset:0,active:false};
+}
+function step(v,bank,[s,p,e,x],t){
+ const hi=x>>4,lo=x&15,ext=e===14?hi:-1;
+ v.trigger=false;
+ if(t===(ext===13?lo:0)){
+  if(s){v.inst=bank[s];v.vol=v.inst.vol}
+  if(e===9&&x)v.offset=x*256;
+  if(p&&e===3)v.goal=p;
+  else if(p&&v.inst){
+   v.s=v.inst;v.active=v.trigger=true;v.p=p;v.phase=0;v.pos=e===9?v.offset:0;
+  }
+  if(e===12)v.vol=Math.min(x,64);
+  if(e===3&&x)v.slide=x;
+  if(e===4){if(hi)v.vib=hi;if(lo)v.depth=lo}
+ }
+ if(ext===12&&t===lo)v.vol=0;
+ if(ext===9&&lo&&t&&t%lo===0&&v.s){v.active=v.trigger=true;v.pos=0}
+ if(t){
+  if(e===1)v.p=Math.max(113,v.p-x);
+  if(e===2)v.p=Math.min(856,v.p+x);
+  if(e===3&&v.goal)v.p+=Math.sign(v.goal-v.p)*Math.min(v.slide,Math.abs(v.goal-v.p));
+  if(e===10)v.vol=Math.max(0,Math.min(64,v.vol+(hi||-lo)));
+ }
+ let pitch=v.p;
+ if(e===0&&x)pitch/=2**([0,hi,lo][t%3]/12);
+ if(e===4&&t){pitch+=Math.sin(v.phase*Math.PI/32)*v.depth*2;v.phase=(v.phase+v.vib)%64}
+ v.hz=v.active?3546894.6*2**(v.s.tune/96)/pitch:0;
+}
+
+
+function mix(bytes,profile=1,rate=44100){
+ const mod=decode(bytes),{length,cues}=timeline(mod,rate);
+ const vs=Array.from({length:4},()=>voice()),L=new Float32Array(length),R=new Float32Array(length);
+ const cross=[0,.27,.39][profile],alpha=[1,1-Math.exp(-2*Math.PI*6200/rate),.88][profile];
+ for(let k=0;k<cues.length;k++){
+  const q=cues[k],end=cues[k+1]?.sample??length;
+  q.notes=[];
+  for(let c=0;c<4;c++){
+   const v=vs[c];step(v,mod.bank,q.cells[c],q.tick);
+   if(v.trigger)q.notes.push(c);
+   if(!v.active)continue;
+   const {pcm,start,len}=v.s,stop=len>2?start+len:pcm.length;
+   const a=c===0||c===3?L:R,b=a===L?R:L,dx=v.hz/rate;
+   for(let i=q.sample;i<end;i++){
+    if(v.pos>=stop){
+     if(len<=2){v.active=false;break}
+     v.pos=start+(v.pos-start)%len;
+    }
+    const j=Math.floor(v.pos),f=v.pos-j;
+    let y=pcm[j];
+    if(profile===2)y+=f*((j+1<stop?pcm[j+1]:len>2?pcm[start]:0)-y);
+    y*=v.vol/8192;a[i]+=y;b[i]+=y*cross;v.pos+=dx;
+   }
+  }
+ }
+ let peak=0,power=0;
+ for(const ch of [L,R]){
+  let z=0;
+  for(let i=0;i<length;i++){
+   z+=alpha*(ch[i]-z);
+   const v=ch[i]=z*Math.min(1,i/96,(length-1-i)/120);
+   peak=Math.max(peak,Math.abs(v));power+=v*v;
+  }
+ }
+ return {L,R,cues,rate,peak,rms:Math.sqrt(power/(2*length))};
+}
+function profiles(bytes){
+ const all=[0,1,2].map(n=>mix(bytes,n));
+ const target=Math.min(.145,...all.map(m=>.88*m.rms/m.peak));
+ for(const m of all){
+  const gain=target/m.rms;
+  for(const a of [m.L,m.R])for(let i=0;i<a.length;i++)a[i]*=gain;
+  m.peak*=gain;m.rms=target;
+ }
+ return all;
+}
+function wav({L,R,rate}){
+ const a=new Uint8Array(44+4*L.length),d=new DataView(a.buffer);
+ const str=(i,s)=>a.set(new TextEncoder().encode(s),i),u=(i,n)=>d.setUint32(i,n,true);
+ str(0,'RIFF');u(4,a.length-8);str(8,'WAVEfmt ');u(16,16);u(20,131073);u(24,rate);
+ u(28,rate*4);u(32,1048580);str(36,'data');u(40,a.length-44);
+ for(let i=0;i<L.length;i++){
+  d.setInt16(44+4*i,Math.round(L[i]*32767),true);
+  d.setInt16(46+4*i,Math.round(R[i]*32767),true);
+ }
+ return a;
+}
+
+
+function instruments(){
+ const bank=[],rate=3546894.6/428,S=Math.sin,E=Math.exp,T=Math.PI*2;
+ let seed=8127,prev=0;
+ function noise(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;const n=seed/2147483648-1,y=n-prev*.74;prev=n;return y}
+ function add(name,vol,n,fn,len=2){
+  const a=Array.from({length:n},(_,i)=>fn(i/rate,T*i/32,i)*(len===2?Math.min(1,i/9,(n-1-i)/120):Math.min(1,i/24)));
+  const dc=a.reduce((s,x)=>s+x,0)/n,peak=Math.max(...a.map(x=>Math.abs(x-dc)));
+  bank.push({name,vol,pcm:Int8Array.from(a,x=>Math.round(123*(x-dc)/peak)),len,start:len>2?n-len:0});
+ }
+ add('Frost kick',58,3600,t=>S(T*(51*t+3.4*(1-E(-47*t))))*E(-10*t)+noise()*.35*E(-350*t));
+ add('Glacier snare',52,3000,t=>noise()*.8*E(-15*t)+S(T*(178*t+.7*(1-E(-55*t))))*E(-24*t));
+ for(const [name,n] of [['Tick',540],['Open',2240],['Crash',10800]])add(name,n===540?19:25,n,(t,x)=>E(-4*t*rate/n)*(noise()+.35*S(11.3*x)*S(3.2*x)));
+ add('Clap',40,2600,t=>noise()*(t<.04?.9*E(-160*(t%.013)):.7*E(-19*(t-.04))));
+ for(const acid of [0,1])add(acid?'Wire acid':'Sub rotor',acid?21:23,3072,(t,x,i)=>{
+  x/=4;let y=S(x)+.42*S(2*x);
+  for(let k=3;k<19;k++)y+=S(k*x)*(1/k+(acid?.26:.1)*E(-((k-3-10*E(-24*t))**2)/4))*(.2+.8*E(-17*t));
+  return Math.tanh(1.45*y);
+ },128);
+ add('Ice lead',25,6144,(t,x)=>Math.tanh(S(x)+.38*S(2*x)+.42*S(3*x)+.18*S(5*x)+.26*S(6*x)*E(-20*t))*(.6+.4*E(-10*t)),32);
+ add('Bell keys',30,9600,(t,x)=>(S(x+.95*S(2.01*x)*E(-10*t))+.22*S(3.99*x)*E(-9*t))*E(-4*t));
+ for(const third of [3,4])add(third===3?'Minor mist':'Major mist',46,14592,(t,x)=>{
+  let y=0;
+  for(const k of [0,third,7]){
+   const z=x*2**(k/12);
+   y+=S(z)+.7*S(z*1.006)+.28*S(z*2)+.18*S(z*3);
+  }
+  return y*(1-E(-48*t))*E(-1.6*t);
+ });
+ add('Orchestra hit',43,7200,(t,x)=>(S(x)+S(1.5*x)+S(2.01*x)+S(3*x)+noise()*.16)*E(-6*t));
+ add('Reverse',32,4096,(t,x,i)=>noise()*(i/4096)**3+.25*S(x)*(i/4096)**2);
+ add('Sweep',25,7000,t=>S(T*(90*t+1140*t*t))*S(t*3.71));
+ return bank;
+}
+function song(){
+ const patterns=[[],[]];
+ // Dm · Bb · F · C | Dm · Bb · Gm · A
+ const roots=[14,10,17,12,14,10,19,21];
+ const riffs=[
+ [[0,21],[3,24],[6,26],[10,29],[12,28],[14,26]],
+ [[0,22],[6,17],[8,21],[11,22],[14,24]],
+ [[0,21],[3,24],[6,29],[10,33],[14,31]],
+ [[0,28],[4,24],[7,19],[10,24],[12,28],[14,24]],
+ [[0,21],[3,24],[6,26],[9,29],[12,33],[14,31]],
+ [[0,29],[4,26],[6,22],[10,26],[12,29],[15,26]],
+ [[0,22],[3,26],[6,31],[10,29],[12,26],[14,22]],
+ [[0,21],[3,25],[6,28],[10,25],[12,21],[14,25]]];
+ roots.forEach((root,b)=>{
+  const put=(r,c,...cell)=>patterns[b>>2][(b%4*16+r)*4+c]=cell;
+  const bass=root>16?root-12:root;
+  for(const r of [0,2,4,6,8,10,12,14]){
+   const drum=r%8===4?2:r%8===0?1:r===6?4:3;
+   put(r,0,drum,12,0,0);
+  }
+  if(b===0)put(0,0,1,12,15,120);
+  if(b%2===0)put(11,0,1,12,12,40);
+  if(b===3||b===7){put(14,0,2,14,12,36);put(15,0,2,16,12,42)}
+  for(const [r,offset] of [[0,0],[3,12],[6,0],[8,0],[10,7],[14,12]]){
+   put(r,1,b>=4&&r===14?8:7,bass+offset,10,r===3||r===14?4:2);
+  }
+  for(const [r,n] of riffs[b]){
+   put(r,2,b===1||b===3?10:9,n,10,3);
+   if(riffs[b].every(([j])=>j!==r+1)&&r<15)put(r+1,2,0,null,4,0x42);
+  }
+  const chord=[0,4,6].includes(b)?11:12;
+  put(0,3,chord,root);
+  put(6,3,chord,root,12,39);
+  put(10,3,chord,root,12,42);
+  if(b===3)put(12,3,14,12);
+  if(b===7)put(12,3,5,12);
+ });
+ return encode(instruments(),patterns,[0,1]);
+}
+
+
+
+
+
+// Phase Circuit II. Samma E-moll, tempo och fyra fraser som B.
+// Korta originalsamplingar med successivt öppnare klang. Inga extra mixkanaler.
+function tranceBank(){
+ const bank=instruments(),rate=3546894.6/428,pi2=2*Math.PI;
+ function add(name,n,fn){
+  const a=Array.from({length:n},(_,i)=>fn(i/rate,pi2*i/32));
+  const dc=a.reduce((s,v)=>s+v,0)/n;
+  const edge=a.map((v,i)=>(v-dc)*Math.min(1,i/20,(n-1-i)/180));
+  const peak=Math.max(...edge.map(Math.abs));
+  bank.push({name,vol:28,pcm:Int8Array.from(edge,v=>Math.round(122*v/peak))});
+ }
+ // 16–19. Detunerad såg med mjuk resonans och avklingande övertoner.
+ for(const [j,cut] of [1.8,3.3,5.6,8.5].entries()){
+  add('Arc '+(j+1),5800,(t,x)=>{
+   const open=1.1+cut*Math.exp(-8*t);
+   let y=0;
+   for(let h=1;h<=10;h++){
+    const weight=1/(1+(h/open)**4)+.43*Math.exp(-(((h-open)/1.2)**2));
+    y+=weight*(Math.sin(h*x)+.59*Math.sin(h*x*1.0055+.23)+.48*Math.sin(h*x*.995))/h;
+   }
+   return Math.tanh(.75*y)*(1-Math.exp(-440*t))*Math.exp(-5.3*t);
+  });
+ }
+ // 20. Rund, kort oktavbas som lämnar plats åt nästa kick.
+ add('Undertow',3800,(t,x)=>{
+  const p=x/4+.14*(1-Math.exp(-200*t));
+  return Math.tanh(1.45*(Math.sin(p)+.42*Math.sin(2*p)+.37*Math.exp(-24*t)*Math.sin(4*p)))*Math.exp(-8*t);
+ });
+ // 21–22. Långsamt svällande öppna ackord med kvint och nia.
+ for(const third of [3,4])add(third===3?'Mist m9':'Mist add9',30000,(t,x)=>{
+  let y=0;
+  for(const [k,g] of [[0,1],[third,.6],[7,.82],[14,.32]]){
+   const z=x*2**(k/12);
+   y+=g*(Math.sin(z)+.76*Math.sin(z*1.0037)+.21*Math.sin(2*z*.997));
+  }
+  return y*(1-Math.exp(-8*t))*Math.exp(-.6*t);
+ });
+ return bank;
+}
+function trance(){
+ const patterns=[[],[],[],[]];
+ // Pedal i e. Längre harmonisk båge för första halvan och dominant inför återkomsten.
+ const roots=[4,4,0,2,4,7,0,2,9,0,2,11,4,7,0,11];
+ const motif={
+  4:[23,28,26,23,19,16], 7:[19,26,23,19,21,23],
+  0:[19,24,23,19,16,19], 2:[18,21,26,30,26,21],
+  9:[21,28,24,23,21,16],11:[18,23,27,30,27,23]
+ };
+ roots.forEach((root,b)=>{
+  const put=(r,c,s,n,e=0,v=0)=>{patterns[b>>2][(16*(b%4)+r)*4+c]=[s,n,e,v]};
+  const hit=(r,c,s,n,v)=>put(r,c,s,n,12,v);
+  const notes=motif[root],minor=root===4||root===9;
+  const pad=minor?21:22,base=root>7?root:root+12;
+  if(b>=8&&b<12){
+   // Utan kick i fyra takter. Dotted-eighth-svar i motsatt kanal.
+   hit(0,1,pad,base,38);
+   hit(0,0,7,root===0?12:root,12);
+   put(10,0,0,null,10,1);put(14,0,0,null,10,2);
+   for(const [k,r] of [0,4,8,12].entries()){
+    hit(r,3,17,notes[k],25);
+    hit(r+3,2,16,notes[k],13);
+   }
+   if(b===10)hit(12,0,14,12,22);
+   if(b===11){
+    for(const r of [0,4,8,10,12,13,14])hit(r,2,2,9+Math.floor(r/3),12+2*r);
+    hit(8,0,14,0,32);hit(15,3,18,23,13);
+   }
+   return;
+  }
+  for(const r of [0,4,8,12]){
+   hit(r,0,1,12,53);
+   // Bas på åttondelarna mellan slagen. Växla oktav inför ett frasslut.
+   const low=root===0?12:root;
+   hit(r,1,0,null,0);
+   hit(r+2,1,20,low,34);
+   put(r+3,1,0,null,10,5);
+   if(b>=4&&r===12&&b%2)hit(r+3,1,20,low+12,16);
+   hit(r+2,2,4,13,r===4||r===12?27:22);
+   if(r===4||r===12)hit(r,2,6,12,42);
+  }
+  if(b===0)put(0,0,1,12,15,138);
+  if(b===4||b===12)hit(0,2,5,12,28);
+  else hit(0,2,minor?11:12,base,35);
+  hit(8,2,minor?11:12,base,30);
+  if(b%4===3)hit(14,2,14,24,24);
+  // Grundmotivet B–E–D–B–G ur originalet. Svagare svar fyller luckorna.
+  const tone=[16,16,17,17,18,18,19,18,0,0,0,0,19,19,19,18][b];
+  const steps=[0,3,7,10,14];
+  for(const [k,r] of steps.entries()){
+   hit(r,3,tone,notes[k],k===1||k===3?27:23);
+   if(b>=2)hit(Math.min(15,r+2),3,16,notes[k],b>=12?13:9);
+  }
+  if(b>=4){
+   hit(6,3,tone,notes[0],14);
+   hit(13,3,tone,notes[5],14);
+  }
+  if(b===7||b===15)hit(15,3,16,23,10);
+ });
+ return encode(tranceBank(),patterns,[0,1,2,3]);
+}
+
+
+
+// K-vägd stereoenergi vid 44,1 kHz. Fönster på 400 ms med 100 ms steg.
+function loudness({L,R,rate}){
+ if(rate!==44100)throw Error('Expected 44.1 kHz');
+ const blocks=new Float64Array(Math.floor(L.length/4410));
+ for(const channel of [L,R]){
+  let x1=0,x2=0,y1=0,y2=0,z1=0,z2=0;
+  for(let i=0;i<blocks.length*4410;i++){
+   const x=channel[i];
+   const y=1.53084123*x-2.650979995*x1+1.16907908*x2+1.663655113*y1-.712595428*y2;
+   const z=y-2*y1+y2+1.989169674*z1-.989199036*z2;
+   blocks[Math.floor(i/4410)]+=z*z;
+   x2=x1;x1=x;y2=y1;y1=y;z2=z1;z1=z;
+  }
+ }
+ const windows=blocks.slice(3).map((_,i)=>(blocks[i]+blocks[i+1]+blocks[i+2]+blocks[i+3])/17640);
+ const gate=limit=>{
+  const kept=windows.filter(v=>v>limit);
+  if(!kept.length)throw Error('Empty audio');
+  return kept.reduce((s,v)=>s+v,0)/kept.length;
+ };
+ const floor=10**((-70+.691)/10);
+ return -.691+10*Math.log10(gate(Math.max(floor,gate(floor)/10)));
+}
+function renderSet(catalogue,ceiling=-15){
+ const tracks=catalogue.map(meta=>{
+  const bytes=meta.compose();
+  bytes.fill(0,0,20);
+  bytes.set(new TextEncoder().encode(meta.title.toUpperCase()));
+  const m=mix(bytes,1);
+  return {...meta,...m,bytes,level:loudness(m),duration:m.L.length/m.rate};
+ });
+ const target=Math.min(ceiling,...tracks.map(m=>m.level+20*Math.log10(.88/m.peak)));
+ for(const m of tracks){
+  const gain=10**((target-m.level)/20);
+  for(const a of [m.L,m.R])for(let i=0;i<a.length;i++)a[i]*=gain;
+  m.peak*=gain;m.rms*=gain;m.level=target;
+ }
+ return tracks;
+}
+
+
+
+
+const chapters=[
+ ['Förspel','Klockor och långsamt växande ackord'],
+ ['Huvudtema','B2 med bas på efterslagen'],
+ ['Över dalen','En ny melodistämma svarar på temat'],
+ ['Återkomst','Eko, virvelupptakt och full puls']
+];
+function half(){
+ const p=Array.from({length:8},()=>[]);
+ // Förspel. En gles version av B–E–D–B–G, sedan öppnas pulsen.
+ function bar(b){
+  return (r,c,s,n,v)=>{p[b>>2][(b%4*16+r)*4+c]=[s,n,12,v]};
+ }
+ const chords=[[21,16,4],[22,12,12],[22,19,7],[22,14,2],
+               [21,16,4],[22,12,12],[21,9,9],[22,11,11]];
+ const calls=[[23,28,26],[23,19,16],[19,23,26],[21,18,14],
+              [23,28,26],[23,24,19],[21,24,28],[23,27,30]];
+ chords.forEach(([pad,n,low],b)=>{
+  const hit=bar(b);
+  hit(0,1,pad,n,33);
+  if(n>=16)hit(10,1,pad,n,24);
+  for(const [k,r] of [0,6,10].entries()){
+   hit(r,3,b<4?10:17,calls[b][k],b<4?29:26);
+   hit(r+3,2,16,calls[b][k],13);
+  }
+  if(b<2)hit(0,0,14,0,12);
+  else if(b<4)for(const r of [0,8])hit(r,0,1,11,36);
+  else for(const r of [0,4,8,12]){
+   hit(r,0,1,12,46);
+   hit(r+2,1,20,low,24);
+   hit(r+2,2,3,14,18);
+  }
+  if(b===7){
+   for(const r of [8,10,12,13,14])hit(r,2,2,10+(r-8),18+3*(r-8));
+   hit(12,0,14,12,26);
+  }
+ });
+ p[0][0]=[14,0,15,138];
+ // Ny åttatakters melodi. Halvtakt med mjukt svar, sedan tillbaka till fjärdedelar.
+ const flight=[
+  [12,12,[28,26,24,19]],[14,2,[21,26,30,28]],
+  [16,4,[31,30,28,23]],[11,11,[26,23,18,21]],
+  [12,12,[28,31,33,31]],[19,7,[26,23,19,23]],
+  [14,2,[21,26,30,33]],[16,4,[31,28,26,23]]
+ ];
+ flight.forEach(([root,low,line],i)=>{
+  const hit=bar(i+16),minor=i===2||i===3||i===7;
+  hit(0,2,minor?21:22,root,32);
+  hit(9,2,minor?11:12,root,34);
+  for(const [k,r] of [0,3,7,12].entries()){
+   hit(r,3,i<4?10:18,line[k],k===0?32:26);
+   if(i<4)hit(r+2,1,16,line[k],13);
+  }
+  if(i<4){
+   hit(0,0,1,12,46);hit(8,0,6,11,37);
+   hit(0,1,20,low,29);hit(6,1,20,low,20);hit(10,1,20,low,25);
+  }else{
+   for(const r of [0,4,8,12]){
+    hit(r,0,1,12,50);hit(r+2,1,20,low,30);
+    hit(r+3,1,0,null,8);
+   }
+   for(const r of [6,14])hit(r,2,4,13,24);
+   hit(15,3,16,line[3],12);
+  }
+  if(i===7)hit(12,0,14,12,25);
+ });
+ // Kopiera endast mönsterdata från det godkända provet. Samma 22 instrument.
+ const bytes=encode(tranceBank(),p,[0,1,2,3,4,5,6,7]),ref=trance();
+ for(const [from,to] of [[0,2],[1,3],[2,6],[3,7]]){
+  const pos=1084+from*1024;
+  bytes.set(ref.slice(pos,pos+1024),1084+to*1024);
+ }
+ return bytes;
+}
+function listen(){
+ return renderSet([{id:'03.1',title:'Phase Circuit II',key:'E-moll',bpm:138,compose:half}],-16.75);
+}
+
+
+
+
+
+const sections=chapters.concat([
+ ['Vektorpuls','Oktavsvar och tätare slagverk'],
+ ['Lek med eko','Korta fraser vandrar mellan kanalerna'],
+ ['Repris','Dalens melodi möter basen från huvudtemat'],
+ ['Final','Pulsen klingar av och klockorna tar över']
+]);
+function full(){
+ const p=Array.from({length:16},()=>[]);
+ const roots=[4,4,0,2,4,7,9,11,4,7,0,2,9,0,2,11,
+              0,2,4,11,0,7,2,4,4,7,0,2,9,0,2,11];
+ const theme=[[23,28,26,23,19],[19,26,23,19,21],[19,24,23,19,16],[18,21,26,30,26],
+              [21,28,24,23,21],[18,23,27,30,23]];
+ const valley=[[28,26,24,19],[21,26,30,28],[31,30,28,23],[26,23,18,21],
+               [28,31,33,31],[26,23,19,23],[21,26,30,33],[31,28,26,23]];
+ roots.forEach((root,i)=>{
+  const hit=(r,c,s,n,v)=>{p[8+(i>>2)][(i%4*16+r)*4+c]=[s,n,12,v]};
+  const line=theme[[4,7,0,2,9,11].indexOf(root)];
+  const low=root||12,base=root>7?root:root+12,minor=root===4||root===9||i===19;
+  // Takt 41–48. Svar efter tre sextondelar, med ombytta röster varannan takt.
+  if(i>=8&&i<16){
+   hit(0,1,minor?21:22,base,34);
+   hit(0,0,20,low,26);hit(8,0,20,low+7,18);
+   for(const [k,r] of [0,4,8,12].entries()){
+    const n=line[(k+i%2)%5];
+    hit(r,2+i%2,10,n,30);
+    hit(r+3,3-i%2,16,n-12,16);
+   }
+   if(i>=12)for(const r of [2,6,10,14])hit(r,0,3,14,18);
+   if(i===15){
+    for(const r of [4,8,10,12,13,14])hit(r,0,2,9+Math.floor(r/3),14+2*r);
+    hit(8,1,14,0,30);
+   }
+   return;
+  }
+  // Avveckla trummorna under de fyra sista takterna. Dominanten leder tillbaka till Em.
+  if(i>=28){
+   hit(0,1,minor?21:22,base,34);
+   for(const [k,r] of [0,6,10].entries()){
+    hit(r,3,10,line[k],27-k*3);
+    hit(r+3,2,16,line[k],13);
+   }
+   if(i<30)for(const r of [0,8])hit(r,0,1,12,42-(i-28)*9);
+   if(i===30)hit(0,0,20,low,23);
+   if(i===31){
+    hit(8,0,14,0,19);
+    hit(12,1,0,null,14);hit(14,1,0,null,5);hit(15,1,0,null,0);
+    hit(14,3,10,18,14);
+   }
+   return;
+  }
+  for(const r of [0,4,8,12]){
+   hit(r,0,1,12,52);hit(r,1,0,null,0);
+   hit(r+2,1,20,low,34);hit(r+3,1,0,null,10);
+   hit(r+2,2,4,13,24);
+   if(r%8===4)hit(r,2,i<8?2:6,12,42);
+  }
+  hit(0,2,i%8===0?5:minor?11:12,i%8===0?12:base,32);
+  hit(8,2,minor?11:12,base,32);
+  if(i<8){
+   for(const [k,r] of [0,3,7,10,14].entries()){
+    hit(r,3,i<4?18:19,line[k],26);
+    hit(Math.min(r+2,15),3,17,line[k]-12,14);
+   }
+   for(const r of [1,9,11])hit(r,2,3,15,14);
+   if(i%2)hit(15,1,20,low+12,22);
+  }else if(i<24){
+   for(const [k,r] of [0,3,7,12].entries()){
+    const n=valley[i-16][k];
+    hit(r,3,i<20?17:19,n,29);
+    hit(r+2,3,16,n,13);
+   }
+   hit(9,2,10,line[0],18);
+  }else{
+   for(const [k,r] of [0,3,7,10,14].entries()){
+    hit(r,3,19,line[k],28);
+    if(k<4)hit(r+2,3,17,line[k]+(line[k]<=21?12:-12),17);
+   }
+   hit(11,1,20,low+12,21);
+  }
+  if(i===7||i===23||i===27)hit(12,0,14,12,29);
+ });
+ const data=encode(tranceBank(),p,Array.from({length:16},(_,i)=>i));
+ data.set(half().subarray(1084,1084+8192),1084);
+ return data;
+}
+function album(){
+ return renderSet([{id:'03.2',title:'Phase Circuit II',key:'E-moll',bpm:138,compose:full}],-16.75);
+}
+
+// Takt och slag räknas från 1, sample och trackerindex från 0.
+function cueMap(m){
+ const ticks=m.cues.map(({sample,order,pattern,row,tick,notes,cells})=>({
+  sample,order,pattern,row,tick,
+  events:notes.map(channel=>{
+   const [instrument,period,effect,param]=cells[channel];
+   return {channel,instrument,period,effect,param};
+  })
+ }));
+ const markers=[[1,'INTRO'],[9,'THEME'],[17,'VALLEY'],[25,'FLIGHT'],[33,'VECTOR'],
+  [41,'BREAK'],[45,'GAG'],[49,'GREETS'],[57,'FINALE'],[61,'OUTRO']].map(([bar,id])=>{
+   const index=(bar-1)*96;
+   return {id,bar,index,sample:ticks[index].sample};
+  });
+ return {title:m.title,rate:m.rate,loopSamples:m.L.length,bpm:m.bpm,speed:6,markers,ticks};
+}
+function lookup(map,frame){
+ const sample=frame%map.loopSamples;
+ let lo=0,hi=map.ticks.length;
+ while(hi-lo>1){
+  const mid=(lo+hi)>>1;
+  if(map.ticks[mid].sample<=sample)lo=mid;else hi=mid;
+ }
+ return {index:lo,bar:1+Math.floor(lo/96),beat:1+Math.floor(lo/24)%4,
+  marker:map.markers.findLast(q=>q.index<=lo).id};
+}
+
+const W=320,H=256;
+const sine=Float32Array.from({length:2048},(_,i)=>Math.sin(i*Math.PI/1024));
+const sinL=x=>sine[Math.round(x*1024/Math.PI)&2047],cosL=x=>sinL(x+Math.PI/2);
+function color(r,g,b,mode=0){
+ const q=mode===2?1:17;
+ const v=x=>Math.round(Math.max(0,Math.min(255,x))/q)*q;
+ return (255<<24|v(b)<<16|v(g)<<8|v(r))>>>0;
+}
+class Screen{
+ constructor(){
+  this.p=new Uint8Array(W*H);this.pal=new Uint32Array(256);
+  this.copper=new Uint32Array(H);this.out=new Uint32Array(W*H);
+  this.edges=new Float32Array(128);
+ }
+ dot(x,y,c){x=Math.floor(x);y=Math.floor(y);if(x>=0&&x<W&&y>=0&&y<H)this.p[y*W+x]=c}
+ span(y,a,b,c){
+  if(y<0||y>=H||b<0||a>=W||b<a)return;
+  const i=Math.floor(y)*W;
+  this.p.fill(c,i+Math.max(0,Math.floor(a)),i+Math.min(W,Math.floor(b)+1));
+ }
+ line(x,y,u,v,c){
+  const n=Math.max(Math.abs(u-x),Math.abs(v-y),1);
+  let a=0,b=1;
+  for(let j=0;j<2;j++){
+   const k=j?y:x,d=j?v-y:u-x,m=j?H-1:W-1;
+   if(!d){if(k<0||k>m)return;continue}
+   a=Math.max(a,Math.min(-k/d,(m-k)/d));b=Math.min(b,Math.max(-k/d,(m-k)/d));
+  }
+  if(a>b)return;
+  const steps=Math.max(1,Math.ceil((b-a)*n));
+  for(let i=0;i<=steps;i++){
+   const t=a+(b-a)*i/steps;this.dot(Math.round(x+(u-x)*t),Math.round(y+(v-y)*t),c);
+  }
+ }
+ polygon(points,c){
+  const e=this.edges;
+  for(let y=0;y<H;y++){
+   let n=0;
+   for(let j=points.length-2,i=0;i<points.length;j=i,i+=2){
+    const a=points[i+1],b=points[j+1];
+    if((a>y)===(b>y))continue;
+    const x=points[i]+(points[j]-points[i])*(y-a)/(b-a);
+    let k=n++;while(k&&e[k-1]>x){e[k]=e[k-1];k--}e[k]=x;
+   }
+   for(let i=0;i<n;i+=2)this.span(y,Math.ceil(e[i]),Math.floor(e[i+1]),c);
+  }
+ }
+ blit(x,y,w,data,key=0,mask=null){
+  for(let i=0;i<data.length;i++)if(data[i]!==key&&(!mask||mask[i]))this.dot(x+i%w,y+Math.floor(i/w),data[i]);
+ }
+ dither(x,y,a,b){this.dot(x,y,(x+y)&1?a:b)}
+ rgba(){
+  for(let i=0;i<this.p.length;i++)this.out[i]=this.p[i]?this.pal[this.p[i]]:this.copper[Math.floor(i/W)];
+  return this.out;
+ }
+}
+const glyphs={K:'99aacaa99',S:'f888f111f',W:'999999ff9',E:'f888e888f',R:'e999eaa99',C:'f8888888f',A:'6999f9999',T:'f66666666',P:'e999e8888',L:'88888888f',Y:'999966666',I:'f6666666f',N:'99dddbb99',O:'699999996',D:'e9999999e',U:'999999996',M:'9fff99999',G:'f888b999f',F:'f888e8888',B:'e999e999e',H:'9999f9999',X:'999969999',V:'999999966','1':'266222227','2':'e1116888f','3':'e1116111e'};
+function lettering(s,text,y,k,ink,lean=0){
+ const left=160-Math.floor((5*text.length-1)*k/2);
+ for(let i=0;i<text.length;i++){
+  const g=glyphs[text[i]];if(!g)continue;
+  for(let j=0;j<9*k;j++)for(let x=0;x<4;x++)if(parseInt(g[Math.floor(j/k)],16)&(8>>x)){
+   const a=left+(i*5+x)*k+Math.floor((4*k-j)*lean);
+   s.span(y+j,a,a+k-1,typeof ink==='number'?ink:ink[j]);
+  }
+ }
+}
+
+
+const ridgeTau=2*Math.PI;
+const trail=z=>512+39*Math.sin(z*ridgeTau/512)+14*Math.cos(z*ridgeTau/256);
+function field(x,z){
+ let h=Math.imul(x,374761393)+Math.imul(z,668265263);
+ h=Math.imul(h^(h>>>13),1274126177);
+ return ((h^(h>>>16))>>>0)/4294967296;
+}
+function hills(x,z,n){
+ const a=x/n|0,b=z/n|0,d=(b+1)%(1024/n);
+ let u=x/n-a,v=z/n-b;
+ u*=u*(3-2*u);v*=v*(3-2*v);
+ return (field(a,b)*(1-u)+field(a+1,b)*u)*(1-v)+(field(a,d)*(1-u)+field(a+1,d)*u)*v;
+}
+function camera(f){
+ const z=f*1024,a=f*ridgeTau,x=trail(z),yaw=Math.atan((trail(z+56)-x)/56);
+ return {x,z,y:14+22*(1-Math.cos(a))*.5+3*Math.sin(3*a),yaw,
+  roll:.067*Math.sin(2*a)+.035*Math.cos(4*a),horizon:117+20*Math.cos(a)+7*Math.sin(3*a)};
+}
+// Två åttataktsprov. Blickpunkten ligger längre fram i den höga flygningen.
+function routeCamera(route,t){
+ const a=t*Math.PI;
+ if(route===0){
+  const z=24+420*t,x=trail(z)+.8*Math.sin(4*a);
+  const yaw=Math.atan((trail(z+34)-x)/34);
+  return {x,z,y:8.6+1.6*Math.cos(3*a),yaw,
+   roll:.108*Math.sin(z*ridgeTau/512)+.045*Math.cos(z*ridgeTau/256),
+   horizon:128+7*Math.cos(3*a)};
+ }
+ const z=285+370*t,lift=Math.sin(a)**2;
+ const path=q=>trail(q)+13+29*Math.exp(-(((q-501)/88)**2));
+ const x=path(z),yaw=Math.atan((path(z+100)-x)/100)-.09*Math.sin(2*a);
+ return {x,z,y:22+34*lift+7*t,yaw,roll:-.085*Math.sin(2*a),
+  horizon:120-45*lift+6*Math.cos(2*a)};
+}
+// Fyra takter vid vägen, därefter ett mjukt lyft i fyra takter.
+function valleyRide(t){
+ const z=38+420*t,a=t*ridgeTau;
+ const u=Math.max(0,2*t-1),lift=u*u*(3-2*u);
+ const x=trail(z)+.55*Math.sin(2*a)*(1-lift)+32*lift;
+ const look=34+60*lift;
+ const yaw=Math.atan((trail(z+look)+lift*38-x)/look);
+ const bend=.10*Math.sin(z*ridgeTau/512)+.05*Math.cos(z*ridgeTau/256);
+ return {x,z,y:7.8+.95*Math.cos(2*a)+34*lift,yaw,
+  roll:bend*(1-.65*lift)-.048*Math.sin(Math.PI*u)**2,
+  horizon:128+5*Math.cos(2*a)-43*lift};
+}
+function valley(s){
+ const center=Float32Array.from({length:1025},(_,z)=>trail(z));
+ const height=new Float32Array(1024*1024),ink=new Uint8Array(height.length);
+ const depth=new Float32Array(320*256),edge=new Int16Array(320);
+ const palette='000 102 147 537 758 97a b9a 379 122 143 254 475 695 9b5 cd7 6bc 235 543 864 b85 fc8 fdc ffe ffd 224 436 657 976 b98 dba fdd fff'.split(' ');
+ palette.forEach((v,i)=>s.pal[i]=color(...v.split('').map(n=>parseInt(n,16)*17)));
+ const trees=[],shore=new Float32Array(height.length);
+ for(let z=0;z<1024;z++){
+  const a=z*ridgeTau/1024,bank=7+2*Math.cos(a*4),width=10+5*Math.sin(a*5)+58*Math.max(0,-Math.cos(a))**4;
+  const path=trail(z);
+  for(let x=0;x<1024;x++){
+   const r=Math.abs(x-path),i=z*1024+x;
+   const noise=hills(x,z,128)*.42+hills(x,z,64)*.29+hills(x,z,32)*.17+hills(x,z,16)*.08+hills(x,z,8)*.04;
+   const slope=Math.min(1,Math.max(0,(r-10)/125));
+   height[i]=Math.max(0,r-4)*.025+Math.min(1,r/12)*noise*4+slope*(12+noise*noise*144);
+   const distance=Math.abs(x-path-bank-width*.5)-width*.5;
+   shore[i]=distance;
+   if(distance<(x>path+bank?42:7)){
+    const t=Math.min(1,Math.max(0,distance/(x>path+bank?42:7)));
+    height[i]=height[i]*t*t*(3-2*t)+Math.min(1.3,distance*.57);
+   }
+   if(r>6&&distance>3&&r<115&&height[i]<32&&field(x+871,z)<.017&&hills(x,z,32)>.35)
+    trees.push({x,z,base:height[i],size:3.3+field(x,z+13)*5.5});
+  }
+ }
+ for(let z=0;z<1024;z++)for(let x=1;x<1023;x++){
+  const i=z*1024+x,h=height[i],r=Math.abs(x-trail(z));
+  const l=(height[i-1]-height[i+1])*.86+(height[(i+1024)&1048575]-height[(i-1024)&1048575])*.48;
+  const shade=Math.max(0,Math.min(6,Math.floor(3.2+l*1.6+field(x,z)*.8)));
+  ink[i]=r<3.6?(r>2.7?17:r<.6&&z%10<5?22:18):h>64+field(x,z)*3?28+(shade>>1):h>30?24+shade:8+shade;
+ }
+ const posts=[];
+ for(let z=0;z<1024;z+=16)for(const side of [-1,1]){
+  const x=trail(z)+side*4.1;
+  posts.push({x,z,base:height[z*1024+Math.round(x)]});
+ }
+ function forest(c,sn,cs){
+  for(const p of posts){
+   const dx=p.x-c.x,dz=((p.z-c.z+1536)%1024)-512,d=sn*dx+cs*dz;
+   if(d<3||d>104)continue;
+   const x=Math.round(160+(cs*dx-sn*dz)*205/d);
+   if(x<0||x>=320)continue;
+   const bottom=Math.round(c.horizon+(x-160)*c.roll+(c.y-p.base)*218.67/d);
+   const h=Math.round(290/d),w=Math.floor(22/d);
+   for(let j=0;j<=h;j++){
+    const y=bottom-j;
+    if(y<0||y>=256)continue;
+    for(let k=Math.max(0,x-w);k<=Math.min(319,x+w);k++){
+     const i=y*320+k;
+     if(depth[i]>=1/d)continue;
+     depth[i]=1/d;
+     s.p[i]=j>.82*h?20:j>.53*h?16:21;
+    }
+   }
+  }
+  for(const tree of trees){
+   const dx=tree.x-c.x,dz=((tree.z-c.z+1536)%1024)-512;
+   const d=sn*dx+cs*dz;
+   if(d<3||d>205)continue;
+   const x=Math.round(160+(cs*dx-sn*dz)*205/d);
+   const size=Math.round(tree.size*218.67/d);
+   if(x<-.24*size||x>320+.24*size)continue;
+   const bottom=Math.round(c.horizon+(x-160)*c.roll+(c.y-tree.base)*218.67/d);
+   const inv=1/d;
+   for(let j=0;j<=size+2;j++){
+    const y=bottom-size+j;
+    if(y<0||y>=256)continue;
+    const t=j/size,trunk=t>.87;
+    const w=Math.floor(size*(trunk?.023:t*.28-(t>.58?.045:t>.32?.018:0)));
+    for(let k=-w;k<=w;k++){
+     if(x+k<0||x+k>=320)continue;
+     const i=y*320+x+k;
+     if(depth[i]>=inv)continue;
+     depth[i]=inv;
+     s.p[i]=d>145?3:trunk?16:k<-.38*w?11:k<.15*w?9:8;
+    }
+   }
+  }
+ }
+ function paint(f,c=camera(f)){
+  const sn=Math.sin(c.yaw),cs=Math.cos(c.yaw),sun=185-175*c.yaw;
+  s.p.fill(0);depth.fill(0);edge.fill(256);
+  for(let y=0;y<256;y++){
+   const a=Math.max(0,Math.min(1,(y+18)/(c.horizon+12)));
+   s.copper[y]=color(51+204*a,34+153*a*a,119+17*a);
+   const v=y-c.horizon+69;
+   if(Math.abs(v)<29&&(v<4||y%5>0)){
+    const w=Math.sqrt(841-v*v)*.94;
+    s.span(y,sun-w,sun+w,v<-4?23:21);
+   }
+  }
+  for(let x=0;x<320;x++){
+   const t=x+190*c.yaw;
+   const y=c.horizon-29+12*Math.sin(t*.04)+7*Math.sin(t*.09)+3*Math.sin(t*.24)+c.roll*(x-160);
+   for(let j=Math.floor(y);j<200;j++)s.p[j*320+x]=6;
+  }
+  for(let d=5;d<395;d+=.42+d*.009){
+   const scale=218.67/d,dx=cs*d/205,dz=-sn*d/205;
+   let xx=c.x+sn*d-160*dx,zz=c.z+cs*d-160*dz;
+   for(let x=0;x<320;x++,xx+=dx,zz+=dz){
+    const row=zz&1023,i=(row<<10)+(xx&1023);
+    let h=height[i];
+    if(d<95){
+     const u=xx-Math.floor(xx),v=zz-Math.floor(zz),j=(i+1024)&1048575;
+     const a=h+(height[i+1]-h)*u,b=height[j]+(height[j+1]-height[j])*u;
+     h=a+(b-a)*v;
+    }
+    const wet=h<0;
+    if(wet)h=0;
+    const y=Math.max(0,Math.floor(c.horizon+(x-160)*c.roll+(c.y-h)*scale));
+    if(y>=edge[x])continue;
+    let col=ink[i];
+    if(h<5&&d<150){
+     const r=Math.abs(xx-center[row]-(zz-Math.floor(zz))*(center[row+1]-center[row]));
+     if(r<3.6)col=r>2.95?17:r<.24&&(zz&15)<8?22:18;
+     else if(col>=17)col=11;
+    }
+    if(wet)col=2;
+    else if(shore[i]<1.8)col=19;
+    else if(h>13&&h<30&&Math.abs(height[i+1]-height[i-1])>2.3)col=25+Math.min(3,Math.floor(field(xx>>1,(zz&1023)>>1)*2.5+(col-8)*.21));
+    if(d>255)col=5+(col%8>>2);
+    else if(d>150)col=3+(col%8>>1);
+    for(let k=y;k<edge[x];k++){
+     const j=k*320+x;s.p[j]=col;depth[j]=1/d;
+    }
+    edge[x]=y;
+   }
+  }
+  forest(c,sn,cs);
+  // Mirror the visible slopes and trees across the rolled horizon.
+  const waves=Float32Array.from({length:320},(_,x)=>Math.sin(x*.071+f*ridgeTau*5)+.4*Math.cos(x*.17-f*ridgeTau*3));
+  for(let y=0;y<256;y++){
+   const wave=Math.sin(y*2.7+f*ridgeTau*17)+Math.sin(y*.68-f*ridgeTau*9);
+   for(let x=0;x<320;x++){
+    const i=320*y+x;
+    if(s.p[i]!==2)continue;
+    const horizon=c.horizon+(x-160)*c.roll;
+    const ripple=wave+.58*waves[x]+.28*Math.sin(x*.19+y*3);
+    const reflected=Math.floor(2*horizon-y+3*ripple);
+    const hit=reflected>=0?s.p[reflected*320+x]:0;
+    const glint=Math.abs(x-sun+ripple*14)<14+8*ripple&&Math.abs(y-horizon-69)<38;
+    s.p[i]=glint&&ripple>.05?(ripple>1?23:20):hit>=8&&hit<=14?16:ripple>1.65?15:ripple<-.65?2:7;
+   }
+  }
+ }
+ return {height,depth,paint,trees,shore};
+}
+
+const canvas=document.querySelector('canvas'),context=canvas.getContext('2d',{alpha:false});
+const s=new Screen(),image=new ImageData(new Uint8ClampedArray(s.out.buffer),W,H);
+const track=album()[0],map=cueMap(track);
+let ctx,gain,source,running=false,muted=false,origin=0,last=-1,phrase=0;
+const cuts=[36,38,40,42,44].map(bar=>map.ticks[bar*96].sample);
+const lengthSamples=cuts[4]-cuts[0];
+const perf={frames:0,skips:0,cost:[]};
+function draw(offset){
+ const sample=cuts[0]+offset%lengthSamples;
+ phrase=cuts.findLastIndex(c=>c<=sample);
+ const t=phrase<2?.5*(sample-cuts[0])/(cuts[2]-cuts[0]):.5+.5*(sample-cuts[2])/(cuts[4]-cuts[2]);
+ landscape.paint(t*.5,valleyRide(t));
+ if(!running){
+  for(let y=216;y<255;y++)s.span(y,55,265,1);
+  lettering(s,'PRESS TO PLAY',222,1,14);
+  lettering(s,'VALLEY RISE',238,1,15);
+ }
+ s.rgba();context.putImageData(image,0,0);
+}
+function clockTime(){
+ if(!source)return (performance.now()-origin)/1000;
+ const stamp=ctx.getOutputTimestamp?.();
+ const now=stamp&&stamp.performanceTime>0&&ctx.state==='running'?
+ Math.min(ctx.currentTime,stamp.contextTime+Math.max(0,performance.now()-stamp.performanceTime)/1000):ctx.currentTime;
+ return Math.max(0,now-origin);
+}
+function frame(){
+ const index=Math.floor(clockTime()*50);
+ if(index!==last){
+  if(last>=0&&index>last+1)perf.skips+=index-last-1;
+  last=index;
+  const before=performance.now();
+  draw(index*882);
+  perf.cost[perf.frames++%1500]=performance.now()-before;
+ }
+ requestAnimationFrame(frame);
+}
+function select(which){
+ const offset=which<0?0:(cuts[which?2:0]-cuts[0])/map.rate;
+ if(source){
+  source.stop();
+  const b=source.buffer;
+  source=ctx.createBufferSource();source.buffer=b;source.loop=true;source.connect(gain);
+  origin=ctx.currentTime-offset;source.start(0,offset);
+ }else origin=performance.now()-offset*1000;
+ last=-1;
+}
+async function begin(silent=false,which=-1){
+ if(running)return select(which<0?0:which);
+
+ running=true;
+ try{
+  if(!silent){
+   ctx=new AudioContext();await ctx.resume();
+   const b=ctx.createBuffer(2,lengthSamples,map.rate);
+   b.copyToChannel(track.L.subarray(cuts[0],cuts[4]),0);b.copyToChannel(track.R.subarray(cuts[0],cuts[4]),1);
+   gain=ctx.createGain();gain.gain.value=muted?0:.85;gain.connect(ctx.destination);
+   source=ctx.createBufferSource();source.buffer=b;source.loop=true;source.connect(gain);
+   const offset=which<0?0:(cuts[which?2:0]-cuts[0])/map.rate;origin=ctx.currentTime-offset;source.start(0,offset);
+  }
+ }catch{source=null}
+ if(!source)select(which);
+ frame();
+}
+document.addEventListener('keydown',e=>{
+ if(e.repeat||e.altKey||e.ctrlKey||e.metaKey)return;
+ const key=e.key.toLowerCase();
+ if(['1','2'].includes(key))begin(false,Number(key)-1);
+ else if(key==='m'){muted=!muted;gain?.gain.setTargetAtTime(muted?0:.85,ctx.currentTime,.009)}
+ else if(!running)begin(key==='s');
+});
+canvas.onclick=()=>begin(false,running?(phrase<2?1:0):-1);
+document.addEventListener('visibilitychange',()=>{
+ last=-1;if(!document.hidden&&ctx?.state==='suspended')ctx.resume().catch(()=>{});
+});
+const landscape=valley(s);draw(0);
+</script></body></html>
