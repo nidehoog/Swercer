@@ -1,7 +1,7 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
-<title>SWERCER · Valley 07.2</title>
+<title>SWERCER · Valley 07.3</title>
 <style>body{margin:0;background:#000;display:grid;place-items:center;height:100dvh;overflow:hidden}canvas{width:min(100vw,133.333333dvh);aspect-ratio:4/3;height:auto;image-rendering:pixelated;touch-action:manipulation}</style></head>
 <body><canvas width="320" height="256" aria-label="SWERCER"></canvas><script>const periods=[856,808,762,720,678,640,604,570,538,508,480,453,428,404,381,360,339,320,302,285,269,254,240,226,214,202,190,180,170,160,151,143,135,127,120,113];
 function encode(bank,patterns,order){
@@ -643,8 +643,8 @@ function field(x,z){
  return ((h^(h>>>16))>>>0)/4294967296;
 }
 function hills(x,z,n){
- const a=x/n|0,b=z/n|0,d=(b+1)%(1024/n);
- let u=x/n-a,v=z/n-b;
+ const a=x/n|0,b=(z&1023)/n|0,d=(b+1)%(1024/n);
+ let u=x/n-a,v=(z&1023)/n-b;
  u*=u*(3-2*u);v*=v*(3-2*v);
  return (field(a,b)*(1-u)+field(a+1,b)*u)*(1-v)+(field(a,d)*(1-u)+field(a+1,d)*u)*v;
 }
@@ -692,9 +692,27 @@ function islandFlight(t){
   roll:-.01728095252201486*Math.cos(a)-.094*Math.sin(2*a),
   horizon:90+37*glide-6*Math.sin(a)**2};
 }
+// En gemensam tangent genom sjön håller kamerans hastighet jämn vid takt 45.
+function journey(t){
+ const u=2*t-1,span=.075;
+ if(u<=-span)return valleyRide(1+u);
+ if(u>=span)return islandFlight(u);
+ const before=valleyRide(1-span),join=valleyRide(1),after=islandFlight(span);
+ const a=u<0?before:join,b=u<0?join:after;
+ const left=valleyRide(1-span+.0001),right=islandFlight(span-.0001);
+ const v=u<0?1+u/span:u/span,w=v*v*(3-2*v),out={};
+ for(const k of Object.keys(join)){
+  const mid=(after[k]-before[k])*.5;
+  const m=u<0?(left[k]-before[k])*span/.0001:mid;
+  const n=u<0?mid:(after[k]-right[k])*span/.0001;
+  out[k]=a[k]+(b[k]-a[k])*w+v*(1-v)*((1-v)*m-v*n);
+ }
+ return out;
+}
 function valley(s,sea=false){
- const center=Float32Array.from({length:1025},(_,z)=>trail(z));
- const height=new Float32Array(1024*1024),ink=new Uint8Array(height.length);
+ const rows=sea?2048:1024,mask=rows*1024-1;
+ const center=Float32Array.from({length:rows+1},(_,z)=>trail(z));
+ const height=new Float32Array(rows*1024),ink=new Uint8Array(height.length);
  const depth=new Float32Array(320*256),edge=new Int16Array(320);
  const palette='000 102 147 537 758 97a b9a 379 122 143 254 475 695 9b5 cd7 6bc 235 543 864 b85 fc8 fdc ffe ffd 224 436 657 976 b98 dba fdd fff'.split(' ');
  palette.forEach((v,i)=>s.pal[i]=color(...v.split('').map(n=>parseInt(n,16)*17)));
@@ -708,9 +726,9 @@ function valley(s,sea=false){
   }
  }
  const trees=[],shore=new Float32Array(height.length);
- for(let z=0;z<1024;z++){
+ for(let z=0;z<rows;z++){
   const a=z*ridgeTau/1024,bank=7+2*Math.cos(a*4),width=10+5*Math.sin(a*5)+58*Math.max(0,-Math.cos(a))**4;
-  const path=trail(z),worldZ=z<400?z+1024:z;
+  const path=trail(z),worldZ=z;
   const coast=sea&&worldZ>546,nearby=coast?islands.filter(p=>Math.abs(p[1]-worldZ)<70):[];
   const mid=passage(worldZ);
   for(let x=0;x<1024;x++){
@@ -740,11 +758,11 @@ function valley(s,sea=false){
     trees.push({x,z,base:height[i],size:3.3+field(x,z+13)*5.5});
   }
  }
- for(let z=0;z<1024;z++)for(let x=1;x<1023;x++){
+ for(let z=0;z<rows;z++)for(let x=1;x<1023;x++){
   const i=z*1024+x,h=height[i],r=Math.abs(x-trail(z));
-  const l=(height[i-1]-height[i+1])*.86+(height[(i+1024)&1048575]-height[(i-1024)&1048575])*.48;
+  const l=(height[i-1]-height[i+1])*.86+(height[(i+1024)&mask]-height[(i-1024)&mask])*.48;
   const shade=Math.max(0,Math.min(6,Math.floor(3.2+l*1.6+field(x,z)*.8)));
-  ink[i]=sea&&(z>590||z<400)?(h<3?26+Math.min(3,shade>>1):8+shade):r<3.6?(r>2.7?17:r<.6&&z%10<5?22:18):h>64+field(x,z)*3?28+(shade>>1):h>30?24+shade:8+shade;
+  ink[i]=sea&&z>590?(h<3?26+Math.min(3,shade>>1):8+shade):r<3.6?(r>2.7?17:r<.6&&z%10<5?22:18):h>64+field(x,z)*3?28+(shade>>1):h>30?24+shade:8+shade;
  }
  const posts=[];
  for(let z=0;z<(sea?560:1024);z+=16)for(const side of [-1,1]){
@@ -753,7 +771,7 @@ function valley(s,sea=false){
  }
  function forest(c,sn,cs){
   for(const p of posts){
-   const dx=p.x-c.x,dz=((p.z-c.z+1536)%1024)-512,d=sn*dx+cs*dz;
+   const dx=p.x-c.x,dz=sea?p.z-c.z:((p.z-c.z+1536)%1024)-512,d=sn*dx+cs*dz;
    if(d<3||d>104)continue;
    const x=Math.round(160+(cs*dx-sn*dz)*205/d);
    if(x<0||x>=320)continue;
@@ -771,7 +789,7 @@ function valley(s,sea=false){
    }
   }
   for(const tree of trees){
-   const dx=tree.x-c.x,dz=((tree.z-c.z+1536)%1024)-512;
+   const dx=tree.x-c.x,dz=sea?tree.z-c.z:((tree.z-c.z+1536)%1024)-512;
    const d=sn*dx+cs*dz;
    if(d<3||d>205)continue;
    const x=Math.round(160+(cs*dx-sn*dz)*205/d);
@@ -796,11 +814,12 @@ function valley(s,sea=false){
  }
  function paint(f,c=camera(f)){
   const sn=Math.sin(c.yaw),cs=Math.cos(c.yaw),sun=185-175*c.yaw;
+  const sunset=sea?Math.max(0,Math.min(1,(c.z-458)/420))*32:0;
   s.p.fill(0);depth.fill(0);edge.fill(256);
   for(let y=0;y<256;y++){
    const a=Math.max(0,Math.min(1,(y+18)/(c.horizon+12)));
    s.copper[y]=color(51+204*a,34+153*a*a,119+17*a);
-   const v=y-c.horizon+69-(sea?Math.min(1,(c.z-458)/420)*32:0);
+   const v=y-c.horizon+69-sunset;
    if(Math.abs(v)<29&&(v<4||y%5>0)){
     const w=Math.sqrt(841-v*v)*.94;
     s.span(y,sun-w,sun+w,v<-4?23:21);
@@ -815,10 +834,10 @@ function valley(s,sea=false){
    const scale=218.67/d,dx=cs*d/205,dz=-sn*d/205;
    let xx=c.x+sn*d-160*dx,zz=c.z+cs*d-160*dz;
    for(let x=0;x<320;x++,xx+=dx,zz+=dz){
-    const row=zz&1023,i=(row<<10)+(xx&1023);
+    const row=zz&(rows-1),i=(row<<10)+(xx&1023);
     let h=height[i];
     if(d<95){
-     const u=xx-Math.floor(xx),v=zz-Math.floor(zz),j=(i+1024)&1048575;
+     const u=xx-Math.floor(xx),v=zz-Math.floor(zz),j=(i+1024)&mask;
      const a=h+(height[i+1]-h)*u,b=height[j]+(height[j+1]-height[j])*u;
      h=a+(b-a)*v;
     }
@@ -874,7 +893,7 @@ function valley(s,sea=false){
     const ripple=wave+.58*waves[x]+.28*Math.sin(x*.19+y*3);
     const reflected=Math.floor(2*horizon-y+3*ripple);
     const hit=reflected>=0?s.p[reflected*320+x]:0;
-    const glint=Math.abs(x-sun+ripple*14)<14+8*ripple&&Math.abs(y-horizon-69+(sea?(c.z-458)*32/420:0))<38;
+    const glint=Math.abs(x-sun+ripple*14)<14+8*ripple&&Math.abs(y-horizon-69+sunset)<38;
     s.p[i]=glint&&ripple>.05?(ripple>1?23:20):hit>=8&&hit<=14?16:ripple>1.65?15:ripple<-.65?2:7;
    }
   }
@@ -886,18 +905,18 @@ const canvas=document.querySelector('canvas'),context=canvas.getContext('2d',{al
 const s=new Screen(),image=new ImageData(new Uint8ClampedArray(s.out.buffer),W,H);
 const track=album()[0],map=cueMap(track);
 let ctx,gain,source,running=false,muted=false,origin=0,last=-1,phrase=0;
-const cuts=[44,46,48,50,52].map(bar=>map.ticks[bar*96].sample);
+const cuts=[36,40,44,48,52].map(bar=>map.ticks[bar*96].sample);
 const lengthSamples=cuts[4]-cuts[0];
 const perf={frames:0,skips:0,cost:[]};
 function draw(offset){
  const sample=cuts[0]+offset%lengthSamples;
  phrase=cuts.findLastIndex(c=>c<=sample);
  const t=phrase<2?.5*(sample-cuts[0])/(cuts[2]-cuts[0]):.5+.5*(sample-cuts[2])/(cuts[4]-cuts[2]);
- landscape.paint(.5+t*.5,islandFlight(t));
+ landscape.paint(t,journey(t));
  if(!running){
   for(let y=216;y<255;y++)s.span(y,55,265,1);
   lettering(s,'PRESS TO PLAY',222,1,14);
-  lettering(s,'ISLAND FLIGHT',238,1,15);
+  lettering(s,'VALLEY TO SEA',238,1,15);
  }
  s.rgba();context.putImageData(image,0,0);
 }
